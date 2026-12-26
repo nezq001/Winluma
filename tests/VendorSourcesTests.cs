@@ -69,6 +69,24 @@ internal static class VendorSourcesTests
         var arc=Device("Intel(R) Arc(TM) A380 Graphics","Display",@"PCI\VEN_8086&DEV_56A5");
         Check(arc.Download.EndsWith(".exe")&&arc.Sha512.Length==128,"Missing official graphics package.");
         Check(VendorDrivers.SearchAll(new[]{wifi,wired,arc}).Length==3,"Pinned sources did not resolve offline.");
+        const string netKvm=@"PCI\VEN_1AF4&DEV_1041&SUBSYS_11001AF4&REV_01";
+        var virtio=Device("Ethernet","Net",netKvm);
+        Check(virtio!=null&&virtio.Vendor=="VirtIO"&&virtio.Download==VendorDrivers.NetKvmIso&&virtio.Sha256==VendorDrivers.NetKvmHash&&VendorPackage.SupportsExtraction(virtio),"Missing local NetKVM import.");
+        Check(VendorDrivers.Official(new Uri(virtio.Download),"VirtIO")&&
+            !VendorDrivers.Official(new Uri(virtio.Download+"?redirect=1"),"VirtIO")&&
+            !VendorDrivers.Official(new Uri(virtio.Download.Replace("https:","http:")),"VirtIO")&&
+            !VendorDrivers.Official(new Uri(virtio.Download.Replace("0.1.302","0.1.303")),"VirtIO"),"Incorrect ISO origin policy.");
+        virtio.Download="https://invalid.example/other.iso";virtio.Sha256="";
+        var approved=VendorDrivers.SearchAll(new[]{virtio})[0];
+        Check(approved.Download==VendorDrivers.NetKvmIso&&approved.Sha256==VendorDrivers.NetKvmHash,"Search reused untrusted metadata.");
+        Check(Device("NetKVM","Display",netKvm)==null&&Device("NetKVM","Net",netKvm.Replace("REV_01","REV_02"))==null&&
+            Device("NetKVM","Net",netKvm.Replace("11001AF4","11001AFF"))==null&&
+            !VendorSignature.ProviderAllowed("VirtIO","Red Hat, Inc. other"),"Unapproved NetKVM device or provider.");
+        foreach(int size in new[]{VendorDrivers.NetKvmBytes-1,VendorDrivers.NetKvmBytes}){
+            try{VendorDrivers.VerifyNetKvm(new byte[size]);}
+            catch(InvalidDataException){continue;}
+            throw new Exception("Accepted a truncated or modified ISO range.");
+        }
         var usb=Device("Realtek USB GbE Family Controller","Net",@"USB\VID_0BDA&PID_8153");
         Check(usb!=null&&usb.Page.Contains("cate_id=585"),"Missing USB network portal.");
         Check(Device("Realtek USB camera","Camera",@"USB\VID_0BDA&PID_8153")==null,"Camera incorrectly recognized as a networking device.");

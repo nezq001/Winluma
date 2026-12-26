@@ -24,6 +24,10 @@ namespace Wsm
 
     public static class VendorDrivers
     {
+        internal const int NetKvmBytes=20602880;
+        internal const string NetKvmHash="2e1347cc075ef1509394593e1b48b5e011dfe4dd4b1dede782f66eac6801c129";
+        private const string NetKvmPage="https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/";
+        internal const string NetKvmIso=NetKvmPage+"virtio-win-0.1.302.iso";
         private const string IntelPage="https://www.intel.com/content/www/us/en/download/727998/intel-network-adapter-driver-for-microsoft-windows-11.html";
         private const string IntelZip="https://downloadmirror.intel.com/931390/Wired_driver_31.3_x64.zip";
         private const string IntelHash="3621b7dce617cb57b1e243bccf1defa5cacc8c9f1b8857c9ca1e71591eabe8bd64259cdadfdfe6041b7eca10c8324657a86592c4f758bb5d0af8c114bee24cd4";
@@ -49,7 +53,10 @@ namespace Wsm
             var audio=hardwareIds.Any(x=>Regex.IsMatch(x??"",@"\A(?:HDAUDIO|INTELAUDIO)\\FUNC_01&VEN_10EC&DEV_[0-9A-F]{4}(?:&|\z)",RegexOptions.IgnoreCase));
             string ven=pci==null?null:pci.Groups[1].Value.ToUpperInvariant();
             var d=new VendorDevice{Name=name,Instance=instance,Class=cls,HardwareIds=hardwareIds,CompatibleIds=compatibleIds??new string[0]};
-            if(ven=="10DE" && Eq(cls,"Display")){
+            if(ven=="1AF4" && VendorSignature.DeviceAllowed("VirtIO",cls,instance,hardwareIds,compatibleIds)){
+                d.Vendor="VirtIO";d.Page=NetKvmPage;d.Download=NetKvmIso;
+                d.Sha256=NetKvmHash;d.PackageVersion="100.103.104.30200";
+            } else if(ven=="10DE" && Eq(cls,"Display")){
                 d.Vendor="NVIDIA";d.Page="https://www.nvidia.com/en-us/drivers/";
                 if(NvidiaModels.Any(m=>Eq(name,"NVIDIA GeForce "+m))) d.Page=NvidiaPage;
             } else if(ven=="1002" && Eq(cls,"Display")){
@@ -106,6 +113,7 @@ namespace Wsm
         }
          internal static bool Official(Uri uri,string vendor){
             if(uri==null||uri.Scheme!="https"||!uri.IsDefaultPort||!String.IsNullOrEmpty(uri.UserInfo))return false;
+            if(vendor=="VirtIO")return uri.AbsoluteUri==NetKvmIso;
             string[] hosts=vendor=="NVIDIA"?new[]{"www.nvidia.com","us.download.nvidia.com","international.download.nvidia.com","download.nvidia.com"}:
                 vendor=="AMD"?new[]{"www.amd.com","drivers.amd.com"}:vendor=="Intel"?new[]{"www.intel.com","downloadmirror.intel.com"}:
                 vendor=="Realtek"?new[]{"www.realtek.com","download.realtek.com"}:new string[0];
@@ -333,6 +341,7 @@ namespace Wsm
             if(d.Download==null || !Eq(d.Download,choice.Download) || !Eq(d.Sha512,choice.Sha512) || !Eq(d.Sha256,choice.Sha256) ||
                 !Eq(d.CatalogSource,choice.CatalogSource)||d.CatalogBytes!=choice.CatalogBytes)
                 throw new InvalidOperationException("Offer changed. Repeat search.");
+            if(d.Download==NetKvmIso)return DownloadNetKvm(d,en);
             string extension=Path.GetExtension(new Uri(d.Download).AbsolutePath);
             if(!Eq(extension,".zip")&&!Eq(extension,".exe")&&!(Eq(extension,".cab")&&d.CatalogSource!=null))throw new InvalidDataException("Unsupported payload.");
             string folder=Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WindowsSetupManager","VendorDownloads",Guid.NewGuid().ToString("N"))).FullName;
@@ -350,6 +359,51 @@ namespace Wsm
                 result.Report+=Environment.NewLine+file+Environment.NewLine+"SHA256: "+digest;
                 return result;
             }catch{if(result!=null)result.Dispose();File.Delete(temporary);throw;}
+        }
+        // The nine NetKVM/w11/amd64 files occupy one contiguous range in this
+        // specific Fedora image. Do not parse or mount arbitrary ISO images.
+        internal static void VerifyNetKvm(byte[] bytes){
+            if(bytes==null||bytes.Length!=NetKvmBytes)throw new InvalidDataException("Unexpected NetKVM size.");
+            using(var sha=SHA256.Create())
+                if(!Eq(BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-",""),NetKvmHash))
+                    throw new InvalidDataException("NetKVM SHA256 mismatch.");
+        }
+        private static VendorInspection DownloadNetKvm(VendorDevice d,bool en){
+            var request=(HttpWebRequest)WebRequest.Create(NetKvmIso);
+            request.AllowAutoRedirect=false;
+            request.UserAgent="Winluma/"+ReleaseEngine.Version;
+            request.Timeout=request.ReadWriteTimeout=30000;
+            request.AddRange(467884032,488486911);
+            var bytes=new byte[NetKvmBytes];
+            using(var response=(HttpWebResponse)request.GetResponse()){
+                if(response.StatusCode!=HttpStatusCode.PartialContent||response.ContentLength!=NetKvmBytes||
+                    response.Headers["Content-Range"]!="bytes 467884032-488486911/877373440")
+                    throw new InvalidDataException(en?"The server did not return the requested NetKVM range.":"Сервер не вернул нужную часть образа NetKVM.");
+                using(var input=response.GetResponseStream()){
+                    int offset=0;
+                    while(offset<bytes.Length){
+                        int n=input.Read(bytes,offset,bytes.Length-offset);
+                        if(n==0)throw new EndOfStreamException();
+                        offset+=n;
+                    }
+                }
+            }
+            VerifyNetKvm(bytes);
+            string folder=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"WSM-netkvm-"+Guid.NewGuid().ToString("N"))).FullName;
+            try{
+                using(var file=new FileStream(Path.Combine(folder,"Readme.md"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,0,6283);
+                using(var file=new FileStream(Path.Combine(folder,"netkvm.cat"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,8192,12489);
+                using(var file=new FileStream(Path.Combine(folder,"netkvm.inf"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,22528,18828);
+                using(var file=new FileStream(Path.Combine(folder,"netkvm.pdb"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,43008,1970176);
+                using(var file=new FileStream(Path.Combine(folder,"netkvm.sys"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,2013184,198296);
+                using(var file=new FileStream(Path.Combine(folder,"netkvmco.exe"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,2211840,1055840);
+                using(var file=new FileStream(Path.Combine(folder,"netkvmco.pdb"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,3268608,13111296);
+                using(var file=new FileStream(Path.Combine(folder,"netkvmp.exe"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,16379904,203416);
+                using(var file=new FileStream(Path.Combine(folder,"netkvmp.pdb"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,16584704,4018176);
+                var result=VendorPackage.InspectFolder(d,folder,en);
+                result.Report="NetKVM 0.1.302 • SHA-256: "+NetKvmHash+Environment.NewLine+result.Report;
+                return result;
+            }finally{VendorPackage.CleanupWorkspace(folder);}
         }
         public static string Inspect(VendorDevice d,string file,bool en){
             using(var result=InspectDetailed(d,file,en))return result.Report;

@@ -43,6 +43,11 @@ prepare() {
   local release='https://github.com/nezq001/Winluma/releases/download/v1.1.0'
   if [[ "$WINLUMA_TEST_SOURCE" == true ]]; then
     cp "$RUNNER_TEMP/candidate"/Winluma-{Setup-x64.exe,Portable-x64.zip} "$work/"
+    if [[ "${WINLUMA_LIVE_UAC:-}" == true ]]; then
+      sudo -n apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+      touch "$work/media/live-uac.txt"
+    fi
+    cp tests/driver-vm/driver-ui.ps1 "$work/media/"
     head -n 3 tests/driver-vm/media-sha256.txt > "$out/media-sha256.txt"
     tr -d '\r' < "$RUNNER_TEMP/candidate/SHA256SUMS.txt" >> "$out/media-sha256.txt"
   else
@@ -69,7 +74,7 @@ prepare() {
     rm "$work/$bundle.iso"
   done
   fi
-  cp tests/driver-vm/{Autounattend.xml,guest.ps1,LabDialog.cs} tests/driver-lab-evidence.ps1 "$work/media/"
+  cp tests/driver-vm/{Autounattend.xml,guest.ps1,LabDialog.cs,desktop.ps1} tests/driver-lab-evidence.ps1 "$work/media/"
   sed 's/\r\?$/\r/' tests/driver-vm/winluma-lab-bootstrap.cmd >"$work/media/winluma-lab-bootstrap.cmd"
   if [[ "${WINLUMA_DISCOVERY:-}" == true ]]; then
     cp tests/driver-vm/discovery.ps1 "$work/media/"
@@ -79,6 +84,7 @@ prepare() {
       if [[ "${SCENARIO:-}" == upgrade ]]; then cp "$RUNNER_TEMP/previous.exe" "$work/media/"; fi
     fi
   fi
+  if [[ "${WINLUMA_TWEAK_VM:-}" == true ]]; then cp tests/driver-vm/tweaks-ui.ps1 "$work/media/"; fi
   genisoimage -quiet -input-charset utf-8 -J -joliet-long -r -V WINLUMA_LAB -o "$work/lab.iso" "$work/media"
 }
 
@@ -97,7 +103,14 @@ qemu-img create -q -f qcow2 "$work/windows.qcow2" 70G
 cp /usr/share/OVMF/OVMF_VARS_4M.ms.fd "$work/vars.fd"
 swtpm socket --tpm2 --tpmstate "dir=$work/tpm" --ctrl "type=unixio,path=$work/tpm.sock" --daemon
 secondary=(-netdev user,id=lab1,restrict=on -device virtio-net-pci,netdev=lab1,disable-legacy=on,mac=52:54:00:7a:01:02)
+pointer=()
 network=(user,id=lab0,restrict=on)
+if [[ -f "$work/media/live-uac.txt" ]]; then
+  pointer=(-device qemu-xhci,id=labusb -device usb-tablet,bus=labusb.0)
+  # Outbound NAT only, no host listeners. Both adapters need a working default route.
+  network=(user,id=lab0,ipv6=off)
+  secondary=(-netdev user,id=lab1,ipv6=off,net=10.0.3.0/24 -device virtio-net-pci,netdev=lab1,disable-legacy=on,mac=52:54:00:7a:01:02)
+fi
 if [[ -f "$work/media/discovery.ps1" && ! -f "$work/media/previous.exe" ]]; then
   # Only the release discovery guest needs outbound HTTPS. No host forwarding.
   network=(user,id=lab0,ipv6=off)
@@ -117,7 +130,7 @@ sudo -n qemu-system-x86_64 \
   -drive "if=ide,media=cdrom,readonly=on,format=raw,file=$work/lab.iso" \
   -boot order=c,once=d -display none \
   -netdev "${network[@]}" -device virtio-net-pci,netdev=lab0,disable-legacy=on,mac=52:54:00:7a:01:01 \
-  "${secondary[@]}" \
+  "${secondary[@]}" "${pointer[@]}" \
   -qmp "unix:$work/qmp.sock,server=on,wait=off" -serial "file:$out/guest.log" \
   >"$out/qemu.log" 2>&1 &
 qemu_pid=$!
@@ -148,6 +161,53 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             if "return" in response:
                 break
 Image.open(ppm).save(png)
+PY
+}
+guest_keys() {
+  sudo -n python3 - "$work/qmp.sock" "$@" <<'PY'
+import json, socket, sys
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+    client.settimeout(5)
+    client.connect(sys.argv[1])
+    stream = client.makefile("rwb")
+    stream.readline()
+    commands=[{"execute":"qmp_capabilities"}]
+    if sys.argv[2]=="shield":
+        from PIL import Image
+        im=Image.open(sys.argv[3])
+        # Locate the blue and yellow shield quarters in the guest taskbar.
+        def yellow(x,y):
+            r,g,b=im.getpixel((x,y))
+            return r>215 and 145<g<235 and b<85
+        def blue(x,y):
+            r,g,b=im.getpixel((x,y))
+            return r<100 and g<165 and b>120 and b>g+40
+        points=[(x,y) for y in range(im.height-38,im.height-12) for x in range(15,im.width-15)
+                if yellow(x+5,y-5) and yellow(x-5,y+4) and blue(x-5,y-5) and blue(x+5,y+4)]
+        if not points or max(x for x,y in points)-min(x for x,y in points)>12:
+            print("No unique shield on taskbar")
+            sys.exit(0)
+        x=sum(x for x,y in points)//len(points)
+        y=sum(y for x,y in points)//len(points)
+        print("Focus taskbar shield",x,y)
+        events=[{"type":"abs","data":{"axis":axis,"value":value}} for axis,value in
+                [("x",x*32767//im.width),("y",y*32767//im.height)]]
+        commands.append({"execute":"input-send-event","arguments":{"events":events}})
+        for down in (True,False):
+            commands.append({"execute":"input-send-event","arguments":{"events":[{"type":"btn","data":{"button":"left","down":down}}]}})
+    else:
+        commands.append({"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":key} for key in sys.argv[2:]]}})
+    for request in commands:
+        import time
+        time.sleep(0.15)
+        stream.write(json.dumps(request).encode() + b"\n")
+        stream.flush()
+        while True:
+            reply = json.loads(stream.readline())
+            if 'error' in reply:
+                raise RuntimeError(reply)
+            if 'return' in reply:
+                break
 PY
 }
 finish() {
@@ -200,10 +260,17 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
 PY
 
 expected=BATCH-REBOOT-ROLLBACK
+if [[ -f "$work/media/driver-ui.ps1" ]]; then expected=UI-BATCH-REBOOT-ROLLBACK; fi
+if [[ -f "$work/media/tweaks-ui.ps1" ]]; then expected=TWEAK-UI; fi
 if [[ -f "$work/media/discovery.ps1" ]]; then expected=DISCOVERY-120; fi
 if [[ -f "$work/media/published.ps1" ]]; then expected=PUBLISHED-110-$MODE; fi
 if [[ "${WINLUMA_UPDATE_VM:-}" == true ]]; then expected=SIGNED-UPDATE-ROLLBACK; fi
 attempts=225
+approved=0
+if [[ -f "$work/media/live-uac.txt" ]]; then
+  expected=LIVE-UAC-UI-BATCH-REBOOT-ROLLBACK
+  requests=(stage-vendor batch-backup rollback rollback)
+fi
 if [[ -f "$work/media/discovery.ps1" ]]; then attempts=500; fi
 if [[ -f "$work/media/candidate.txt" ]]; then
   expected=DISCOVERY-$WINLUMA_CANDIDATE
@@ -212,7 +279,40 @@ fi
 for ((attempt=0; attempt<attempts; attempt++)); do
   if [[ -f "$out/guest.log" ]]; then
     grep -a -qF 'WINLUMA-LAB FAIL' "$out/guest.log" && { cat "$out/guest.log"; exit 1; }
+    if [[ "$expected" == LIVE-UAC-* ]]; then
+      prompts=$(grep -ac '^UAC REQUEST ' "$out/guest.log" || true)
+      if ((prompts > approved)); then
+        [[ $prompts -eq $((approved+1)) && $approved -lt 4 ]]
+        verb=$(grep -a '^UAC REQUEST ' "$out/guest.log" | tail -1 | tr -d '\r')
+        [[ "$verb" == "UAC REQUEST ${requests[$approved]}" ]]
+        for pass in 1 2 3; do
+          sleep 3
+          snapshot
+          test -s "$out/last-screen.png"
+          cp "$out/last-screen.png" "$out/consent-$prompts.png"
+          python3 - "$out/consent-$prompts.png" "$work/prompt.png" <<'PY'
+from PIL import Image
+import sys
+im=Image.open(sys.argv[1])
+x,y=im.width//2,im.height//2
+im.crop((x-320,y-300,x+320,y+300)).resize((1280,1200)).save(sys.argv[2])
+PY
+          tesseract "$work/prompt.png" stdout --psm 11 > "$out/consent-$prompts.txt"
+          if grep -iq 'user account control' "$out/consent-$prompts.txt"; then break; fi
+          # If Windows flashed the taskbar icon, focus the pending window.
+          if [[ $pass != 3 ]]; then guest_keys shield "$out/consent-$prompts.png"; fi
+        done
+        cat "$out/consent-$prompts.txt"
+        grep -iq 'user account control' "$out/consent-$prompts.txt"
+        grep -Eiq 'wsm[.]driverhost[.]exe' "$out/consent-$prompts.txt"
+        grep -iq 'unknown publisher' "$out/consent-$prompts.txt"
+        guest_keys alt y
+        echo "UAC verified $verb"
+        approved=$prompts
+      fi
+    fi
     if grep -a -qF "WINLUMA-LAB PASS $expected" "$out/guest.log"; then
+      [[ "$expected" != LIVE-UAC-* || $approved -eq 4 ]]
       cat "$out/guest.log"
       exit 0
     fi
