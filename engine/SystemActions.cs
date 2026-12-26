@@ -137,42 +137,49 @@ namespace Wsm
                 var stageable=new Dictionary<string,string>(StringComparer.Ordinal);
                 var present=drivers ? PresentDeviceIds() : null;
                 int count=(int)updates.Count;
-                lines.Add(T(en,"Доступно: ","Available: ")+count);
-                if(!countOnly)
-                    for(int i=0;i<count;i++)
+                int visible=0;
+                for(int i=0;i<count;i++)
+                {
+                    dynamic u=null;
+                    try
                     {
-                        dynamic u=null;
-                        try
+                        u=updates.Item(i);
+                        string deviceClass=null,hardwareId=null,manufacturer=null;
+                        if(drivers || (int)u.Type==2) // WUA utDriver
                         {
-                            u=updates.Item(i);
-                            string s=Value((object)u.Title);
-                            if(drivers)
-                            {
-                                string deviceClass=Value((object)u.DriverClass);
-                                string hardwareId=Value((object)u.DriverHardwareID);
-                                s+="   •   "+Value((object)u.DriverManufacturer)+"   •   "+deviceClass;
-                                s+="\n   Hardware ID: "+hardwareId;
-                                string match;
-                                s+="\n   "+(present.TryGetValue(hardwareId,out match)?match:T(en,"Локальное совпадение ID не подтверждено.","No locally confirmed ID match."));
-                                if(new[]{"Net","SCSIAdapter","HDC","Storage","StorageVolume"}.Contains(deviceClass,StringComparer.OrdinalIgnoreCase))
-                                    s+="\n   "+T(en,"Внимание: изменение может прервать подключение или загрузку Windows.","Caution: changing this driver may interrupt connectivity or Windows startup.");
-                                if(deviceClass.Equals("Firmware",StringComparison.OrdinalIgnoreCase))
-                                    s+="\n   "+T(en,"Установка прошивок через Winluma недоступна.","Firmware installation through Winluma is unavailable.");
-                                dynamic identity=null;
-                                try {
-                                    identity=u.Identity;
-                                    string key=OfferKey((string)identity.UpdateID,(int)identity.RevisionNumber);
-                                    offers[key]=Value((object)u.Title);
-                                    if(IsSkipped(key)) continue;
-                                    bool stageAllowed=match!=null && DriverTicket.CanStageClass(deviceClass) && (int)u.BundledUpdates.Count==0;
-                                    if(stageAllowed) stageable[key]=s;
-                                    if(typed!=null) typed.Add(new DriverUpdateOffer{Key=key,Title=Value((object)u.Title),Class=deviceClass,HardwareId=hardwareId,Manufacturer=Value((object)u.DriverManufacturer),StageAllowed=stageAllowed});
-                                } finally { Release((object)identity); }
-                            }
-                            lines.Add(s);
+                            deviceClass=Value((object)u.DriverClass);
+                            hardwareId=Value((object)u.DriverHardwareID);
+                            manufacturer=Value((object)u.DriverManufacturer);
+                            if(DriverTicket.UsesVendorApp(deviceClass,hardwareId,manufacturer)) continue;
                         }
-                        finally { Release((object)u); }
+                        if(countOnly){visible++;continue;}
+                        string s=Value((object)u.Title);
+                        if(drivers)
+                        {
+                            s+="   •   "+manufacturer+"   •   "+deviceClass;
+                            s+="\n   Hardware ID: "+hardwareId;
+                            string match;
+                            s+="\n   "+(present.TryGetValue(hardwareId,out match)?match:T(en,"Локальное совпадение ID не подтверждено.","No locally confirmed ID match."));
+                            if(new[]{"Net","SCSIAdapter","HDC","Storage","StorageVolume"}.Contains(deviceClass,StringComparer.OrdinalIgnoreCase))
+                                s+="\n   "+T(en,"Внимание: изменение может прервать подключение или загрузку Windows.","Caution: changing this driver may interrupt connectivity or Windows startup.");
+                            if(deviceClass.Equals("Firmware",StringComparison.OrdinalIgnoreCase))
+                                s+="\n   "+T(en,"Установка прошивок через Winluma недоступна.","Firmware installation through Winluma is unavailable.");
+                            dynamic identity=null;
+                            try {
+                                identity=u.Identity;
+                                string key=OfferKey((string)identity.UpdateID,(int)identity.RevisionNumber);
+                                offers[key]=Value((object)u.Title);
+                                if(IsSkipped(key)) continue;
+                                bool stageAllowed=match!=null && DriverTicket.CanStageClass(deviceClass) && (int)u.BundledUpdates.Count==0;
+                                if(stageAllowed) stageable[key]=s;
+                                if(typed!=null) typed.Add(new DriverUpdateOffer{Key=key,Title=Value((object)u.Title),Class=deviceClass,HardwareId=hardwareId,Manufacturer=manufacturer,StageAllowed=stageAllowed});
+                            } finally { Release((object)identity); }
+                        }
+                        lines.Add(s);
                     }
+                    finally { Release((object)u); }
+                }
+                lines.Insert(0,T(en,"Доступно: ","Available: ")+(countOnly?visible:lines.Count));
                 if(drivers) lock(OfferLock) { LastOffers=offers; StageableOffers=stageable; }
             }
             finally { Release((object)updates); Release((object)result); Release((object)search); Release((object)session); }

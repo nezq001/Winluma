@@ -18,7 +18,7 @@ namespace Wsm
     public sealed class UnifiedDriverOffer
     {
         public string Title,Detail,Device,Instance,CurrentVersion,CurrentInf,Source,Status,WuaKey;
-        public string OriginalKey,ClassGuid;
+        public string OriginalKey,ClassGuid,CatalogModel;
         public bool BatchEligible;
         public VendorDevice Vendor;
         public DriverCandidate Candidate;
@@ -35,6 +35,15 @@ namespace Wsm
         internal string Name,Instance,Class,Inf,Version,Provider;
         internal string[] HardwareIds,CompatibleIds;
         internal uint? Problem;
+        internal bool UsesVendorApp {
+            get {
+                var cls=Class;
+                if((String.IsNullOrEmpty(cls)||String.Equals(cls,"Unknown",StringComparison.OrdinalIgnoreCase)) &&
+                    Array.Exists(CompatibleIds??new string[0],x=>(x??"").StartsWith(@"PCI\CC_03",StringComparison.OrdinalIgnoreCase))) cls="Display";
+                return DriverTicket.UsesVendorApp(cls,Instance,Provider) ||
+                       Array.Exists(HardwareIds??new string[0],x=>DriverTicket.UsesVendorApp(cls,x));
+            }
+        }
     }
 
     internal static class UnifiedDriverScan
@@ -79,9 +88,11 @@ namespace Wsm
             // Catalog is a fallback for supported devices without a WUA offer.
             // Limit external metadata lookups and keep the manufacturer's portal when no
             // exact package is confirmed. The search never downloads a driver.
+            var problems=new HashSet<string>(inventory.Result.Where(d=>d.Problem.GetValueOrDefault()!=0).Select(d=>d.Instance),StringComparer.OrdinalIgnoreCase);
             var fallback=offers.Where(v=>String.IsNullOrWhiteSpace(v.Download) && VendorDrivers.CatalogKey(v)!=null &&
                 !wua.Result.Any(u=>(v.HardwareIds??new string[0])
-                    .Concat(v.CompatibleIds??new string[0]).Contains(u.HardwareId,StringComparer.OrdinalIgnoreCase))).GroupBy(v=>v.Vendor).SelectMany(g=>g.Select((device,index)=>new{device,index})).OrderBy(x=>x.index).Select(x=>x.device).Take(4).ToArray();
+                    .Concat(v.CompatibleIds??new string[0]).Contains(u.HardwareId,StringComparer.OrdinalIgnoreCase))).GroupBy(v=>v.Vendor).SelectMany(g=>g.Select((device,index)=>new{device,index})).OrderByDescending(x=>problems.Contains(x.device.Instance))
+                .ThenBy(x=>x.index).Select(x=>x.device).Take(4).ToArray();
             if(fallback.Length>0){
                 var catalog=Collect("Microsoft Update Catalog",()=>VendorDrivers.SearchAll(fallback,true),errors);
                 var byId=catalog.ToDictionary(x=>x.Instance,StringComparer.OrdinalIgnoreCase);
@@ -114,6 +125,7 @@ namespace Wsm
         {
             return new UnifiedDriverOffer{Device=device==null?"":device.Name,Instance=device==null?"":device.Instance,
                 CurrentVersion=device==null?null:device.Version,CurrentInf=device==null?null:device.Inf,
+                CatalogModel=device!=null&&(status=="missing"||status=="problem")&&!device.UsesVendorApp?VendorDrivers.CatalogModel(device.HardwareIds):null,
                 Source=source,Status=status,Title=title,Detail=detail,ClassGuid=device==null?null:DriverTicket.ClassId(device.Class)};
         }
 
@@ -129,6 +141,12 @@ namespace Wsm
 
         internal static UnifiedDriverResult Compose(DriverInventory[] devices,DriverCandidate[] local,DriverUpdateOffer[] updates,VendorDevice[] vendors,bool en)
         {
+            // Keep PnP diagnostics even for GPUs maintained through the vendor's app.
+            var excluded=new HashSet<string>(devices.Where(d=>d.UsesVendorApp&&!String.IsNullOrEmpty(d.Instance))
+                .Select(d=>d.Instance),StringComparer.OrdinalIgnoreCase);
+            local=local.Where(c=>!excluded.Contains(c.Instance)&&
+                !DriverTicket.UsesVendorApp(DriverTicket.ClassName(c.ClassGuid),c.Instance,c.Provider)).ToArray();
+            vendors=vendors.Where(v=>VendorDrivers.Searchable(v)&&!excluded.Contains(v.Instance)).ToArray();
             var result=new UnifiedDriverResult{DeviceCount=devices.Length,Local=local,Vendors=vendors};
             var rows=new List<UnifiedDriverOffer>();
             var byInstance=devices.Where(d=>!String.IsNullOrWhiteSpace(d.Instance))
@@ -153,6 +171,7 @@ namespace Wsm
             }
             foreach(var u in updates)
             {
+                if(DriverTicket.UsesVendorApp(u.Class,u.HardwareId,u.Manufacturer))continue;
                 var matches=devices.Where(d=>!String.IsNullOrWhiteSpace(u.HardwareId)&&
                     ((d.HardwareIds??new string[0]).Concat(d.CompatibleIds??new string[0])).Contains(u.HardwareId,StringComparer.OrdinalIgnoreCase)).ToArray();
                 if(matches.Length==0){
@@ -161,6 +180,7 @@ namespace Wsm
                 }
                 foreach(var d in matches)
                 {
+                    if(excluded.Contains(d.Instance))continue;
                     bool stage=Eligible(d,u);
                     var row=Offer(d,"Windows Update","wua",u.Title,u.HardwareId+" • "+u.Manufacturer+Environment.NewLine+
                         (stage?T(en,"Предложение Windows Update; подпись, ранг и исходный пакет проверяются после подготовки.","Windows Update offer; signature, rank and original package are checked after staging."):

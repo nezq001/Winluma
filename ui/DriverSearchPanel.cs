@@ -133,6 +133,8 @@ namespace Wsm
             var detail=Txt(T("Поиск не меняет драйверы. Для поиска в каталоге Microsoft передаётся Hardware ID модели без идентификатора экземпляра.",
                 "Search leaves drivers unchanged. Microsoft Update Catalog receives the model hardware ID without the device instance path."),13,Muted,false);
             detail.Margin=new Thickness(0,6,0,12);head.Children.Add(detail);
+            head.Children.Add(Txt(T("Обновляйте видеокарты NVIDIA в NVIDIA App, а AMD Radeon — в AMD Software. Winluma исключает их из поиска.",
+                "Use NVIDIA App for NVIDIA graphics and AMD Software for Radeon. Winluma skips these graphics updates."),12,Muted,false));
             var scan=Btn(driverSearchRunning?T("Идёт поиск…","Searching…"):T("Поиск","Search"),SearchDrivers,true);
             scan.IsEnabled=!driverSearchRunning&&!vendorBusy&&!loadingCandidates;scan.Width=200;scan.MinHeight=45;scan.FontSize=16;
             scan.HorizontalAlignment=HorizontalAlignment.Left;
@@ -247,6 +249,12 @@ namespace Wsm
                     T("Скачать и проверить","Download and verify"),()=>OpenUnifiedVendor(device),true));
             }
             if(offer.Status=="missing"||offer.Status=="problem"||(offer.Source=="Windows Update"&&String.IsNullOrEmpty(offer.WuaKey))){
+                if(!String.IsNullOrEmpty(offer.CatalogModel)){
+                    string model=offer.CatalogModel;
+                    item.Children.Add(Txt(T("Модель для поиска в каталоге Microsoft — ","Search Microsoft Update Catalog for ")+model,12,Muted,false));
+                    actions.Children.Add(Btn(T("Найти по Hardware ID","Find by hardware ID"),()=>System.Diagnostics.Process.Start(
+                        new System.Diagnostics.ProcessStartInfo(VendorDrivers.MicrosoftCatalog+"Search.aspx?q="+Uri.EscapeDataString(model)){UseShellExecute=true}),false));
+                }
                 if(offer.Status=="missing"||offer.Status=="problem")
                     actions.Children.Add(Btn(T("Диспетчер устройств","Device Manager"),()=>System.Diagnostics.Process.Start(
                         new System.Diagnostics.ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory,"mmc.exe"),"\""+System.IO.Path.Combine(Environment.SystemDirectory,"devmgmt.msc")+"\""){UseShellExecute=false}),false));

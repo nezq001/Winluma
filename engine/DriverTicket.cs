@@ -25,6 +25,14 @@ namespace Wsm
             int index=Array.FindIndex(Classes,x=>String.Equals(x,name,StringComparison.OrdinalIgnoreCase));
             return index<0?null:Guids[index];
         }
+        // Filter display devices only. PCI subsystem IDs can name a different vendor.
+        internal static bool UsesVendorApp(string deviceClass,string id,string manufacturer=null) {
+            if(!String.Equals(deviceClass,"Display",StringComparison.OrdinalIgnoreCase) &&
+               !String.Equals(deviceClass,"Video",StringComparison.OrdinalIgnoreCase)) return false;
+            if((id??"").StartsWith(@"PCI\VEN_",StringComparison.OrdinalIgnoreCase))
+                return System.Text.RegularExpressions.Regex.IsMatch(id,@"\APCI\\VEN_(?:10DE|1002|1022)(?:&|\\|\z)",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return System.Text.RegularExpressions.Regex.IsMatch(manufacturer??"",@"\A(?:NVIDIA|AMD|Advanced Micro Devices|ATI Technologies)\b",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        }
         internal static bool IsChipset(string instance,string[] compatibleIds) {
             return instance.StartsWith("PCI\\",StringComparison.OrdinalIgnoreCase) && Array.Exists(compatibleIds,
                 x=>System.Text.RegularExpressions.Regex.IsMatch(x,@"\APCI\\CC_(?:0C05|0780)(?:[0-9A-F]{2})?\z",System.Text.RegularExpressions.RegexOptions.IgnoreCase));

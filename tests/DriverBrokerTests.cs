@@ -162,6 +162,7 @@ internal static class DriverBrokerTests
                 !DriverStage.TargetMatches(wanted,hardware,"Net",wanted.ToLowerInvariant(),"net",null,new[]{hardware}) ||
                 DriverStage.TargetMatches(wanted,hardware,"Net",other,"Net",new[]{hardware},null) ||
                 DriverStage.TargetMatches(wanted,hardware,"Net",wanted,"Display",new[]{hardware},null) ||
+                DriverStage.TargetMatches(null,@"PCI\CC_0300","Display",@"PCI\VEN_10DE&DEV_1E02\TEST","Display",null,new[]{@"PCI\CC_0300"}) ||
                 DriverStage.TargetMatches(wanted,hardware,"Net",wanted,"Net",new[]{hardware+"7"},null) ||
                 DriverStage.TargetMatches(wanted,hardware,"System",wanted,"System",new[]{hardware},new[]{@"PCI\CC_0604"}) ||
                 !DriverStage.TargetMatches(wanted,hardware,"System",wanted,"System",new[]{hardware},new[]{@"PCI\CC_078000"}))

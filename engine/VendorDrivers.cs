@@ -102,12 +102,15 @@ namespace Wsm
             d.Page=page;d.Download=download;d.Sha512=sha512;d.PackageVersion=version;
         }
 
+        internal static bool Searchable(VendorDevice d){
+            return d!=null && !DriverTicket.UsesVendorApp(d.Class,d.Instance,d.Vendor);
+        }
         public static VendorDevice[] Devices(){
             var result=new List<VendorDevice>();
             using(var search=new ManagementObjectSearcher(@"root\cimv2","SELECT Name,DeviceID,PNPClass,HardwareID,CompatibleID FROM Win32_PnPEntity WHERE Present=True"))
             using(var rows=search.Get()) foreach(ManagementObject row in rows) using(row){
                 var d=Match(row["Name"] as string,row["DeviceID"] as string,row["PNPClass"] as string,row["HardwareID"] as string[],row["CompatibleID"] as string[]);
-                if(d!=null)result.Add(d);
+                if(Searchable(d))result.Add(d);
             }
             return result.OrderBy(d=>d.Vendor).ThenBy(d=>d.Name).ToArray();
         }
@@ -193,7 +196,12 @@ namespace Wsm
             var version=Regex.Match(filename,@"(?:^|edition-)([0-9]+(?:\.[0-9]+)+)-",RegexOptions.IgnoreCase);
             if(version.Success)d.PackageVersion=version.Groups[1].Value;
         }
-        private const string MicrosoftCatalog="https://www.catalog.update.microsoft.com/";
+        // Only model IDs reported by PnP, never the instance path or a USB serial number.
+        internal static string CatalogModel(string[] ids){
+            return (ids??new string[0]).FirstOrDefault(id=>Regex.IsMatch(id??"",
+                @"\A(?:PCI\\VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}(?:&SUBSYS_[0-9A-F]{8})?(?:&REV_[0-9A-F]{2})?|USB\\VID_[0-9A-F]{4}&PID_[0-9A-F]{4}(?:&REV_[0-9A-F]{4})?(?:&MI_[0-9A-F]{2})?|(?:HD|INTEL)AUDIO\\FUNC_01&VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}(?:&SUBSYS_[0-9A-F]{8})?(?:&REV_[0-9A-F]{4})?)\z",RegexOptions.IgnoreCase));
+        }
+        internal const string MicrosoftCatalog="https://www.catalog.update.microsoft.com/";
         internal static bool IsCatalogCab(Uri uri){
             return uri!=null && uri.Scheme=="https" && uri.IsDefaultPort && String.IsNullOrEmpty(uri.UserInfo) &&
                 Eq(uri.Host,"catalog.s.download.windowsupdate.com") && String.IsNullOrEmpty(uri.Query) && String.IsNullOrEmpty(uri.Fragment) &&
@@ -311,7 +319,7 @@ namespace Wsm
             if(devices==null)throw new ArgumentNullException("devices");
             // Recreate approved source mappings from device data; do not reuse arbitrary URLs from callers.
             var offers=devices.Where(d=>d!=null).Select(d=>Match(d.Name,d.Instance,d.Class,d.HardwareIds,d.CompatibleIds))
-                .Where(d=>d!=null).ToArray();
+                .Where(Searchable).ToArray();
             var groups=offers.Where(d=>d.Download==null && SearchablePage(d)).GroupBy(d=>d.Page,StringComparer.Ordinal).ToArray();
             System.Threading.Tasks.Parallel.ForEach(groups,new ParallelOptions{MaxDegreeOfParallelism=3},group=>{
                 try{

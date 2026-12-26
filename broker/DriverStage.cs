@@ -33,6 +33,7 @@ namespace Wsm
             string[] hardwareIds,string[] compatibleIds)
         {
             if(String.IsNullOrWhiteSpace(actualInstance) || String.IsNullOrWhiteSpace(hardwareId) || !DriverTicket.CanStageClass(deviceClass) ||
+                DriverTicket.UsesVendorApp(actualClass,actualInstance) ||
                 !String.Equals(actualClass,deviceClass,StringComparison.OrdinalIgnoreCase) ||
                 (instance!=null && !String.Equals(instance,actualInstance,StringComparison.OrdinalIgnoreCase))) return false;
             if(String.Equals(deviceClass,"System",StringComparison.OrdinalIgnoreCase) && !DriverTicket.IsChipset(actualInstance,compatibleIds??new string[0])) return false;
