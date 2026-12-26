@@ -44,6 +44,18 @@ jobs:
               raise SystemExit(f"Nested KVM unavailable: {error}")
           PY
           docker version --format '{{.Server.Version}}'
+  media-check:
+    if: github.event_name == 'push'
+    runs-on: windows-2025
+    steps:
+      - shell: pwsh
+        run: |
+          curl.exe -fsS --retry 3 -o net.iso https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso
+          if((Get-FileHash net.iso).Hash -ne '303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d'){throw 'media mismatch'}
+          (Get-Item net.iso).Length
+          tar.exe -tf net.iso | Select-String 'netkvm/w11/amd64'
+          tar.exe -xf net.iso NetKVM/w11/amd64
+          Get-ChildItem NetKVM/w11/amd64 | ForEach-Object {Write-Output "$($_.Name) $($_.Length)"}
   candidate:
     if: inputs.run_acceptance && inputs.test_source
     runs-on: windows-2025
