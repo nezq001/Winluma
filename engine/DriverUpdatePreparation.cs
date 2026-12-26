@@ -29,6 +29,7 @@ namespace Wsm
             string result;
             try{result=DriverCenter.Run("batch-backup",String.Join(",",local.Select(DriverTicket.Key)),en);}
             catch(InvalidOperationException error){result=error.Message;}
+            if(result==(en?"The operation was canceled.":"Операция отменена."))return result;
             try{return result+Environment.NewLine+Environment.NewLine+BatchOutcome(local,baseline,DriverJournal.Records(),en);}
             catch(Exception error){
                 return result+Environment.NewLine+(en?"Could not verify device results. ":"Не удалось проверить результат по устройствам. ")+error.GetBaseException().Message;

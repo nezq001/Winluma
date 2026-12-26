@@ -266,10 +266,10 @@ if [[ -f "$work/media/discovery.ps1" ]]; then expected=DISCOVERY-120; fi
 if [[ -f "$work/media/published.ps1" ]]; then expected=PUBLISHED-110-$MODE; fi
 if [[ "${WINLUMA_UPDATE_VM:-}" == true ]]; then expected=SIGNED-UPDATE-ROLLBACK; fi
 attempts=225
-approved=0
+handled=0
 if [[ -f "$work/media/live-uac.txt" ]]; then
   expected=LIVE-UAC-UI-BATCH-REBOOT-ROLLBACK
-  requests=(stage-vendor batch-backup rollback rollback)
+  requests=(deny-stage-vendor stage-vendor deny-batch-backup batch-backup deny-rollback rollback rollback)
 fi
 if [[ -f "$work/media/discovery.ps1" ]]; then attempts=500; fi
 if [[ -f "$work/media/candidate.txt" ]]; then
@@ -281,10 +281,10 @@ for ((attempt=0; attempt<attempts; attempt++)); do
     grep -a -qF 'WINLUMA-LAB FAIL' "$out/guest.log" && { cat "$out/guest.log"; exit 1; }
     if [[ "$expected" == LIVE-UAC-* ]]; then
       prompts=$(grep -ac '^UAC REQUEST ' "$out/guest.log" || true)
-      if ((prompts > approved)); then
-        [[ $prompts -eq $((approved+1)) && $approved -lt 4 ]]
+      if ((prompts > handled)); then
+        [[ $prompts -eq $((handled+1)) && $handled -lt ${#requests[@]} ]]
         verb=$(grep -a '^UAC REQUEST ' "$out/guest.log" | tail -1 | tr -d '\r')
-        [[ "$verb" == "UAC REQUEST ${requests[$approved]}" ]]
+        [[ "$verb" == "UAC REQUEST ${requests[$handled]}" ]]
         for pass in 1 2 3; do
           sleep 3
           snapshot
@@ -306,13 +306,13 @@ PY
         grep -iq 'user account control' "$out/consent-$prompts.txt"
         grep -Eiq 'wsm[.]driverhost[.]exe' "$out/consent-$prompts.txt"
         grep -iq 'unknown publisher' "$out/consent-$prompts.txt"
-        guest_keys alt y
+        if [[ "$verb" == "UAC REQUEST deny-"* ]]; then guest_keys esc; else guest_keys alt y; fi
         echo "UAC verified $verb"
-        approved=$prompts
+        handled=$prompts
       fi
     fi
     if grep -a -qF "WINLUMA-LAB PASS $expected" "$out/guest.log"; then
-      [[ "$expected" != LIVE-UAC-* || $approved -eq 4 ]]
+      [[ "$expected" != LIVE-UAC-* || $handled -eq 7 ]]
       cat "$out/guest.log"
       exit 0
     fi

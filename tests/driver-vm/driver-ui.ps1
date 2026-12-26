@@ -1,5 +1,5 @@
 using namespace System.Windows.Automation
-param([ValidateSet('Inspect','Download','Install','Rollback','Verify')][string]$Step)
+param([ValidateSet('Inspect','Download','Install','Rollback','Verify')][string]$Step,[switch]$Decline)
 $ErrorActionPreference='Stop'
 if($Step -eq 'Inspect'){
     $outputFile=Join-Path $env:USERPROFILE 'inspection.txt'
@@ -37,6 +37,31 @@ function Read-Preview($title,[string[]]$expected) {
     }
     $dialog
 }
+function Get-DriverState {
+    $ids=@(Get-LabAdapters)
+    $active=@(Get-CimInstance Win32_PnPSignedDriver | Where-Object DeviceID -In $ids | Sort-Object DeviceID)
+    if($active.Count -ne 2){throw 'Missing active driver'}
+    foreach($row in $active){
+        "$($row.DeviceID) $($row.InfName) $($row.DriverVersion) $((Get-FileHash "$env:windir\INF\$($row.InfName)").Hash)"
+    }
+    Get-ChildItem "$env:windir\INF\oem*.inf" | Sort-Object Name | ForEach-Object {"$($_.Name) $((Get-FileHash $_.FullName).Hash)"}
+    foreach($key in 'DriverTransactions','DriverPublication'){
+        $base="HKLM:\SOFTWARE\WindowsSetupManager\$key"
+        if(Test-Path $base){
+            foreach($node in @((Get-Item $base))+@(Get-ChildItem $base -Recurse | Sort-Object Name)){
+                $node.Name
+                foreach($name in ($node.GetValueNames() | Sort-Object)){"$name=$($node.GetValue($name) -join ',')"}
+            }
+        }
+    }
+    $dir="$env:ProgramData\WindowsSetupManager.DriverBackups"
+    if(Test-Path $dir){
+        Get-ChildItem $dir -Force -Recurse | Sort-Object FullName | ForEach-Object {
+            $_.FullName
+            if(!$_.PSIsContainer){(Get-FileHash $_.FullName).Hash}
+        }
+    }
+}
 function Confirm-UiPlan($dialog,$action,$verb,$button,[string[]]$expected){
     if(Get-Process -Name Wsm.DriverHost -ErrorAction SilentlyContinue){throw 'Unexpected broker before consent'}
     if($liveUac){
@@ -44,6 +69,12 @@ function Confirm-UiPlan($dialog,$action,$verb,$button,[string[]]$expected){
         $null=$shell.AppActivate($proc.Id)
         (Find-LabUiControl $dialog ([ControlType]::Button) $action).SetFocus()
         Start-Sleep -Milliseconds 500
+    }
+    if($Decline){
+        if(!$liveUac){throw 'Refusal test requires the live guest'}
+        $snapshot=(Get-DriverState) -join "`n"
+        $caption=$dialog.Current.Name
+        $verb="deny-$verb"
     }
     Invoke-LabUiButton $action $dialog
     if($liveUac){
@@ -54,6 +85,15 @@ function Confirm-UiPlan($dialog,$action,$verb,$button,[string[]]$expected){
         $prompt=Get-Process consent -ErrorAction SilentlyContinue | Where-Object SessionId -EQ $proc.SessionId
         if($prompt.MainWindowHandle -ne [IntPtr]::Zero){$null=$shell.AppActivate($prompt.Id)}
         Write-Lab "UAC REQUEST $verb"
+    }
+    if($Decline){
+        $cancelled='The operation was canceled.'
+        $null=Read-Preview $caption @($cancelled)
+        if(Get-Process Wsm.DriverHost -ErrorAction SilentlyContinue){throw 'Unexpected broker after refusal'}
+        if(((Get-DriverState) -join "`n") -cne $snapshot){throw "Changed driver state after $verb"}
+        Close-LabUiReport $caption $cancelled
+        Write-Lab "UI PASS $verb unchanged active drivers, OEM INF files, journals and backups"
+        return
     }
     $child=Wait-LabUi 'installed driver broker' {
         $matchesFound=@(Get-Process -Name Wsm.DriverHost -ErrorAction SilentlyContinue |
@@ -122,6 +162,7 @@ try{
         $target=@($devices | Where-Object {$detail.Contains($_)})
         if($target.Count -ne 1){throw 'Ambiguous staging target'}
         Confirm-UiPlan $dialog 'Stage in Driver Store' 'stage-vendor' 'Yes' @('VirtIO / Net',$target[0],'netkvm.inf','no binding')
+        if($Decline){return}
         Close-LabUiReport $title 'Package verified in Driver Store'
         Write-Lab 'UI PASS live download, verification and stage'
     }elseif($Step -eq 'Install'){
@@ -147,6 +188,7 @@ try{
         Invoke-LabUiButton $start
         $dialog=Read-Preview $title $expected
         Confirm-UiPlan $dialog 'Start verification and update' 'batch-backup' 'Back up and update' ($devices+@($plan.Inf))
+        if($Decline){return}
         $null=Read-Preview $title ($devices+@('Original packages','Active INF ','Backup '))
         Close-LabUiReport $title 'Original packages'
         Write-Lab 'UI PASS two-driver plan and result'
@@ -166,6 +208,7 @@ try{
                 $button.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
                 $dialog=Read-Preview 'Driver rollback' $expected
                 Confirm-UiPlan $dialog 'Restore original driver' 'rollback' 'Yes' $expected
+                if($Decline){return}
                 Close-LabUiReport 'Driver rollback' 'Check the driver transaction report'
             }
         }else{

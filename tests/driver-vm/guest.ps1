@@ -241,6 +241,7 @@ try {
         if($driverUI){
             if(@([Wsm.DriverNative]::List() | Where-Object Hash -EQ $newHash).Count){throw 'Target already staged'}
             if($liveUac){
+                & "$root\driver-ui.ps1" Download -Decline
                 & "$root\driver-ui.ps1" Download
             }else{
             # Audit mode uses the built-in administrator. Inspect in a separate ordinary profile.
@@ -283,6 +284,7 @@ try {
         })
         $null = Write-Phase Baseline $devices $plan.Inf
         if($driverUI){
+            if($liveUac){ & "$root\driver-ui.ps1" Install -Decline }
             & "$root\driver-ui.ps1" Install
         }else{
             $key = $assembly.GetType('Wsm.DriverTicket', $true).GetMethod('Key')
@@ -302,6 +304,7 @@ try {
         $installed = Write-Phase Installed
         $baseline = Get-Content -Raw -LiteralPath (Join-Path $evidence 'Baseline.json') | ConvertFrom-Json
         if($driverUI){
+            if($liveUac){ & "$root\driver-ui.ps1" Rollback -Decline }
             & "$root\driver-ui.ps1" Rollback
         }else{
             foreach ($device in $installed.Devices) {

@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
       live_uac:
-        description: With both acceptance and test_source, allow outbound NAT and verify four real secure desktop prompts
+        description: With both acceptance and test_source, allow outbound NAT and verify three refusals and four approvals on the secure desktop
         type: boolean
         default: false
       diagnostic_boot:
