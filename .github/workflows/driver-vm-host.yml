@@ -48,16 +48,6 @@ jobs:
               raise SystemExit(f"Nested KVM unavailable: {error}")
           PY
           docker version --format '{{.Server.Version}}'
-  range-test:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - shell: bash
-        run: |
-          curl -fsS --max-time 100 --range 467884032-488486911 -D - -o data https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso
-          sha256sum data
-          test "$(stat -c %s data)" == 20602880
   candidate:
     if: inputs.run_acceptance && inputs.test_source
     runs-on: windows-2025

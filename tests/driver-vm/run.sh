@@ -43,6 +43,10 @@ prepare() {
   local release='https://github.com/nezq001/Winluma/releases/download/v1.1.0'
   if [[ "$WINLUMA_TEST_SOURCE" == true ]]; then
     cp "$RUNNER_TEMP/candidate"/Winluma-{Setup-x64.exe,Portable-x64.zip} "$work/"
+    if [[ "${WINLUMA_LIVE_UAC:-}" == true ]]; then
+      sudo -n apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+      touch "$work/media/live-uac.txt"
+    fi
     cp tests/driver-vm/driver-ui.ps1 "$work/media/"
     head -n 3 tests/driver-vm/media-sha256.txt > "$out/media-sha256.txt"
     tr -d '\r' < "$RUNNER_TEMP/candidate/SHA256SUMS.txt" >> "$out/media-sha256.txt"
@@ -100,6 +104,11 @@ cp /usr/share/OVMF/OVMF_VARS_4M.ms.fd "$work/vars.fd"
 swtpm socket --tpm2 --tpmstate "dir=$work/tpm" --ctrl "type=unixio,path=$work/tpm.sock" --daemon
 secondary=(-netdev user,id=lab1,restrict=on -device virtio-net-pci,netdev=lab1,disable-legacy=on,mac=52:54:00:7a:01:02)
 network=(user,id=lab0,restrict=on)
+if [[ -f "$work/media/live-uac.txt" ]]; then
+  # Outbound NAT only, no host listeners. Both adapters need a working default route.
+  network=(user,id=lab0,ipv6=off)
+  secondary=(-netdev user,id=lab1,ipv6=off,net=10.0.3.0/24 -device virtio-net-pci,netdev=lab1,disable-legacy=on,mac=52:54:00:7a:01:02)
+fi
 if [[ -f "$work/media/discovery.ps1" && ! -f "$work/media/previous.exe" ]]; then
   # Only the release discovery guest needs outbound HTTPS. No host forwarding.
   network=(user,id=lab0,ipv6=off)
@@ -208,6 +217,11 @@ if [[ -f "$work/media/discovery.ps1" ]]; then expected=DISCOVERY-120; fi
 if [[ -f "$work/media/published.ps1" ]]; then expected=PUBLISHED-110-$MODE; fi
 if [[ "${WINLUMA_UPDATE_VM:-}" == true ]]; then expected=SIGNED-UPDATE-ROLLBACK; fi
 attempts=225
+approved=0
+if [[ -f "$work/media/live-uac.txt" ]]; then
+  expected=LIVE-UAC-UI-BATCH-REBOOT-ROLLBACK
+  requests=(stage-vendor batch-backup rollback rollback)
+fi
 if [[ -f "$work/media/discovery.ps1" ]]; then attempts=500; fi
 if [[ -f "$work/media/candidate.txt" ]]; then
   expected=DISCOVERY-$WINLUMA_CANDIDATE
@@ -216,7 +230,43 @@ fi
 for ((attempt=0; attempt<attempts; attempt++)); do
   if [[ -f "$out/guest.log" ]]; then
     grep -a -qF 'WINLUMA-LAB FAIL' "$out/guest.log" && { cat "$out/guest.log"; exit 1; }
+    if [[ "$expected" == LIVE-UAC-* ]]; then
+      prompts=$(grep -ac '^UAC REQUEST ' "$out/guest.log" || true)
+      if ((prompts > approved)); then
+        [[ $prompts -eq $((approved+1)) && $approved -lt 4 ]]
+        verb=$(grep -a '^UAC REQUEST ' "$out/guest.log" | tail -1 | tr -d '\r')
+        [[ "$verb" == "UAC REQUEST ${requests[$approved]}" ]]
+        sleep 2
+        snapshot
+        test -s "$out/last-screen.png"
+        cp "$out/last-screen.png" "$out/consent-$prompts.png"
+        tesseract "$out/consent-$prompts.png" stdout --psm 11 > "$out/consent-$prompts.txt"
+        grep -iq 'user account control' "$out/consent-$prompts.txt"
+        grep -Eiq 'wsm[.]driverhost[.]exe' "$out/consent-$prompts.txt"
+        grep -iq 'unknown publisher' "$out/consent-$prompts.txt"
+        sudo -n python3 - "$work/qmp.sock" <<'PY'
+import json, socket, sys
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+    client.settimeout(5)
+    client.connect(sys.argv[1])
+    stream = client.makefile("rwb")
+    stream.readline()
+    for request in [{"execute":"qmp_capabilities"}, {"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":key} for key in ("alt","y")]}}]:
+        stream.write(json.dumps(request).encode() + b"\n")
+        stream.flush()
+        while True:
+            reply = json.loads(stream.readline())
+            if 'error' in reply:
+                raise RuntimeError(reply)
+            if 'return' in reply:
+                break
+PY
+        echo "UAC verified $verb"
+        approved=$prompts
+      fi
+    fi
     if grep -a -qF "WINLUMA-LAB PASS $expected" "$out/guest.log"; then
+      [[ "$expected" != LIVE-UAC-* || $approved -eq 4 ]]
       cat "$out/guest.log"
       exit 0
     fi

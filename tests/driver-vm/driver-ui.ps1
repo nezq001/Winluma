@@ -1,5 +1,5 @@
 using namespace System.Windows.Automation
-param([ValidateSet('Inspect','Install','Rollback','Verify')][string]$Step)
+param([ValidateSet('Inspect','Download','Install','Rollback','Verify')][string]$Step)
 $ErrorActionPreference='Stop'
 if($Step -eq 'Inspect'){
     $outputFile=Join-Path $env:USERPROFILE 'inspection.txt'
@@ -40,6 +40,12 @@ function Read-Preview($title,[string[]]$expected) {
 function Confirm-UiPlan($dialog,$action,$verb,$button,[string[]]$expected){
     if(Get-Process -Name Wsm.DriverHost -ErrorAction SilentlyContinue){throw 'Unexpected broker before consent'}
     Invoke-LabUiButton $action $dialog
+    if($liveUac){
+        $null=Wait-LabUi 'Windows consent prompt' {
+            Get-Process consent -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $proc.SessionId -and $_.Path -ieq "$env:SystemRoot\System32\consent.exe" }
+        } 45
+        Write-Lab "UAC REQUEST $verb"
+    }
     $child=Wait-LabUi 'installed driver broker' {
         $matchesFound=@(Get-Process -Name Wsm.DriverHost -ErrorAction SilentlyContinue |
             Where-Object { $_.SessionId -eq $proc.SessionId -and $_.Path -ieq $broker })
@@ -55,7 +61,27 @@ function Check-ActiveInf($device){
 $key=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\WindowsSetupManager\UI')
 try{$key.SetValue('Language','en')}finally{$key.Dispose()}
 $failed=$false
-$proc=Start-Process -FilePath $app -PassThru
+if($liveUac){
+    # Use a split-token account. Keep the elevated test observer outside the app.
+    $start=@'
+$ErrorActionPreference='Stop'
+if(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){exit 9}
+$key=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\WindowsSetupManager\UI')
+$key.SetValue('Language','en')
+$key.Dispose()
+$exe=Join-Path $env:ProgramFiles 'Windows Setup Manager\WindowsSetupManager.exe'
+Start-Process -FilePath $exe -Wait
+'@
+    $launcher=Start-Process powershell.exe -Credential $credential -LoadUserProfile -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList ('-NoProfile -Command "'+$start+'"')
+    $session=$launcher.SessionId
+    $proc=$null
+    for($i=0;$i -lt 90 -and !$proc;$i++){
+        Start-Sleep -Milliseconds 500
+        $proc=Get-Process WindowsSetupManager -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $app -and $_.SessionId -eq $session }
+    }
+    if(!$proc){throw "Could not launch a non-elevated client. Exit $($launcher.ExitCode)"}
+    Write-Lab "UAC STANDARD $Step"
+}else{$proc=Start-Process -FilePath $app -PassThru}
 try{
     $handle=Wait-LabUi 'Winluma startup' {
         $proc.Refresh()
@@ -64,7 +90,32 @@ try{
     $main=[AutomationElement]::FromHandle($handle)
     Invoke-LabUiButton 'Drivers'
     Write-Lab "UI $Step opened Drivers"
-    if($Step -eq 'Install'){
+    if($Step -eq 'Download'){
+        Invoke-LabUiButton 'Search'
+        $null=Wait-LabUi 'official ISO offer' {Find-LabUiControl $main ([ControlType]::Button) 'Download and verify'} 420
+        Invoke-LabUiButton 'Download and verify'
+        $license=Read-Preview 'License and download' @('https://fedorapeople.org/','virtio-win-0.1.302.iso','19.7 MiB','2e1347cc075ef1509394593e1b48b5e011dfe4dd4b1dede782f66eac6801c129')
+        Invoke-LabUiButton 'Accept terms and download' $license
+        Start-Sleep -Seconds 3
+        $null=Wait-LabUi 'download and signed INF verification' {
+            $item=Find-LabUiControl $main ([ControlType]::Button) 'Stage INF in Driver Store'
+            if($item -and $item.Current.IsEnabled){return $item}
+            if($main.Current.IsEnabled -and (Find-LabUiControl $main ([ControlType]::Button) 'Download and verify')){
+                $texts=$main.FindAll([TreeScope]::Descendants,[PropertyCondition]::new([AutomationElement]::ControlTypeProperty,[ControlType]::Text))
+                $names=@($texts | ForEach-Object {$_.Current.Name})
+                throw ("Download did not produce a candidate. "+(($names | Select-Object -Last 16) -join " "))
+            }
+        } 800
+        Invoke-LabUiButton 'Stage INF in Driver Store'
+        $title='Stage package in Driver Store'
+        $dialog=Read-Preview $title @('netkvm.inf','Red Hat, Inc.','100.103.104.30200',$newHash)
+        $detail=(Find-LabUiControl $dialog ([ControlType]::Edit) $null).GetCurrentPattern([ValuePattern]::Pattern).Current.Value
+        $target=@($devices | Where-Object {$detail.Contains($_)})
+        if($target.Count -ne 1){throw 'Ambiguous staging target'}
+        Confirm-UiPlan $dialog 'Stage in Driver Store' 'stage-vendor' 'Yes' @('VirtIO / Net',$target[0],'netkvm.inf','no binding')
+        Close-LabUiReport $title 'Package verified in Driver Store'
+        Write-Lab 'UI PASS live download, verification and stage'
+    }elseif($Step -eq 'Install'){
         Invoke-LabUiButton 'Search'
         $null=Wait-LabUi 'search complete with eligible driver' {
             Find-LabUiControl $main ([ControlType]::Button) 'Select for installation'

@@ -178,6 +178,7 @@ try {
         }
         New-Item -ItemType Directory -Path $root, $evidence -Force | Out-Null
         if(Test-Path "$PSScriptRoot\driver-ui.ps1"){
+            if(Test-Path "$PSScriptRoot\live-uac.txt"){Copy-Item "$PSScriptRoot\live-uac.txt" -Destination $root}
             Copy-Item "$PSScriptRoot\driver-ui.ps1","$PSScriptRoot\desktop.ps1" -Destination $root
         }
         foreach ($file in @('guest.ps1','LabDialog.cs','driver-lab-evidence.ps1','Winluma-Setup.exe','portable.zip','old','new')) {
@@ -193,6 +194,7 @@ try {
     }
 
     $driverUI=Test-Path "$root\driver-ui.ps1"
+    $liveUac=$driverUI -and (Test-Path "$root\live-uac.txt")
     $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('yyyyMMddHHmmss')
     $marker = Join-Path $root "$boot.lock"
     if (Test-Path $marker) { return }
@@ -200,6 +202,18 @@ try {
     $os = Get-CimInstance Win32_OperatingSystem
     Write-Lab "WINDOWS $($os.Caption) build=$($os.BuildNumber) boot=$($os.LastBootUpTime.ToUniversalTime().ToString('o'))"
     if (Test-Path (Join-Path $evidence 'Restored.json')) { return }
+    if($liveUac){
+        $policy=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+        if($policy.EnableLUA -ne 1 -or $policy.PromptOnSecureDesktop -ne 1 -or $policy.ConsentPromptBehaviorAdmin -ne 5){throw 'Expected default UAC on secure desktop'}
+        $password=ConvertTo-SecureString ([guid]::NewGuid().ToString('N')+'!qQ8') -AsPlainText -Force
+        if(Get-LocalUser -Name LabOperator -ErrorAction SilentlyContinue){
+            Set-LocalUser -Name LabOperator -Password $password
+        }else{
+            $operator=New-LocalUser -Name LabOperator -Password $password
+            Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $operator
+        }
+        $credential=[pscredential]::new("$env:COMPUTERNAME\LabOperator",$password)
+    }
     if (!(Test-Path (Join-Path $evidence 'Baseline.json'))) {
         $setup = Start-Process -FilePath (Join-Path $root 'Winluma-Setup.exe') -ArgumentList @(
             '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/LANG=english') -Wait -PassThru
@@ -226,6 +240,9 @@ try {
         if ($oldHash -eq $newHash) { throw 'Expected two distinct driver INF documents.' }
         if($driverUI){
             if(@([Wsm.DriverNative]::List() | Where-Object Hash -EQ $newHash).Count){throw 'Target already staged'}
+            if($liveUac){
+                & "$root\driver-ui.ps1" Download
+            }else{
             # Audit mode uses the built-in administrator. Inspect in a separate ordinary profile.
             $password=ConvertTo-SecureString ([guid]::NewGuid().ToString('N')+'!qQ8') -AsPlainText -Force
             $user=New-LocalUser -Name LabReader -Password $password
@@ -249,6 +266,7 @@ try {
             Copy-Item -LiteralPath "$profilePath\AppData\Local\$relative\$ticket" -Destination $destination -Recurse
             $hostProcess=Start-Process -FilePath $broker -ArgumentList @('stage-vendor',$ticket) -PassThru
             Invoke-DriverBroker 'stage-vendor' $ticket 'Yes' @('VirtIO / Net',$devices[0],'netkvm.inf','no binding') $hostProcess
+            }
             if(@([Wsm.DriverJournal]::Records()).Count){throw 'Staging created a binding transaction'}
         }else{
             Invoke-Pnp @('/add-driver', $newInf)
@@ -298,7 +316,8 @@ try {
     $restored = Write-Phase Restored
     if($driverUI){ & "$root\driver-ui.ps1" Verify }
     Remove-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name $taskName -ErrorAction SilentlyContinue
-    if($driverUI){Write-Lab 'WINLUMA-LAB PASS UI-BATCH-REBOOT-ROLLBACK'}
+    if($liveUac){Write-Lab 'WINLUMA-LAB PASS LIVE-UAC-UI-BATCH-REBOOT-ROLLBACK'}
+    elseif($driverUI){Write-Lab 'WINLUMA-LAB PASS UI-BATCH-REBOOT-ROLLBACK'}
     else{Write-Lab 'WINLUMA-LAB PASS BATCH-REBOOT-ROLLBACK'}
 } catch {
     Write-Lab ("WINLUMA-LAB FAIL " + $_.Exception.GetBaseException().Message + ' ' + $_.ScriptStackTrace)
