@@ -48,24 +48,16 @@ jobs:
               raise SystemExit(f"Nested KVM unavailable: {error}")
           PY
           docker version --format '{{.Server.Version}}'
-  layout:
+  range-test:
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 5
     steps:
       - shell: bash
         run: |
-          curl -fsS --retry 2 -o net.iso https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso
-          echo '303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d  net.iso' | sha256sum -c -
-          7z e -ssc- -y -bd net.iso 'NetKVM/w11/amd64/*' -onet
-          python3 - <<'PY'
-          import pathlib, hashlib, mmap
-          with open('net.iso','rb') as f:
-              image=mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ)
-              for file in pathlib.Path('net').glob('*'):
-                  data=file.read_bytes()
-                  print('SLICE',file.name,image.find(data),len(data),hashlib.sha256(data).hexdigest())
-          PY
+          curl -fsS --max-time 100 --range 467884032-488486911 -D - -o data https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/virtio-win-0.1.302.iso
+          sha256sum data
+          test "$(stat -c %s data)" == 20602880
   candidate:
     if: inputs.run_acceptance && inputs.test_source
     runs-on: windows-2025
