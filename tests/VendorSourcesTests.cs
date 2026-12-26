@@ -102,6 +102,10 @@ internal static class VendorSourcesTests
         Check(!VendorDrivers.ReadRealtekOffer(realtek,portal.Replace("(NetAdapterCx)","(NetAdapterCx) (Power Saving)")),"Alternate power package incorrectly accepted.");
         Check(!VendorDrivers.ReadRealtekOffer(realtek,portal.Replace("/Download/ToDownload","https://not.vendor.example/Download/ToDownload")),"External portal incorrectly accepted.");
 
+        Check(VendorDrivers.CatalogVersionMatches("1156.22.20.113","1156.22.20.0113")&&
+            !VendorDrivers.CatalogVersionMatches("1156.22.20.113","1156.22.20.0112")&&
+            !VendorDrivers.CatalogVersionMatches("1156.22.20.113","1156.22.20")&&
+            !VendorDrivers.CatalogVersionMatches(null,null),"Numeric INF version comparison failed.");
         // Structure corresponds to the public Microsoft Catalog detail page for DD312322-A58A-4484-8F73-9C880B395B1B.
         string details=@"<div><span id=""ScopedViewHandler_labelArchitecture_Separator"">Architecture:</span> AMD64 </div>
 <div id=""productsDiv""><span>Supported products:</span> Windows 11 Client, version 24H2 and later, Servicing Drivers</div>

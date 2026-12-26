@@ -263,6 +263,10 @@ namespace Wsm
             Version parsed;
             return Version.TryParse(version,out parsed)?version:null;
         }
+        internal static bool CatalogVersionMatches(string advertised,string inf){
+            Version a,b;
+            return Version.TryParse(advertised,out a)&&Version.TryParse(inf,out b)&&a.Equals(b);
+        }
         internal static bool CatalogPayload(string html,out string url,out string sha256){
             url=null;sha256=null;
             var urls=Regex.Matches(html,@"downloadInformation\[\d+\]\.files\[\d+\]\.url\s*=\s*'([^']+)'");
@@ -365,7 +369,7 @@ namespace Wsm
                 result=InspectPayload(d,temporary,extension,en,false);
                 if(d.CatalogSource!=null){
                     string key=CatalogKey(d);
-                    result.Candidates=result.Candidates.Where(c=>Eq(c.HardwareId,key)&&Eq(c.Version,d.PackageVersion)).ToArray();
+                    result.Candidates=result.Candidates.Where(c=>Eq(c.HardwareId,key)&&CatalogVersionMatches(d.PackageVersion,c.Version)).ToArray();
                     if(result.Candidates.Length==0)throw new InvalidDataException(en?"Signed INF does not match the Catalog ID and version.":"Подписанный INF не совпадает с ID и версией из каталога.");
                     result.Report=(en?"Verified Microsoft Update Catalog INF files: ":"Проверенные INF Microsoft Update Catalog: ")+result.Candidates.Length;
                 }
