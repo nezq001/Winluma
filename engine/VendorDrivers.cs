@@ -282,7 +282,7 @@ namespace Wsm
             string key=CatalogKey(d);
             if(key==null)return;
             string html=CatalogRequest("Search.aspx?q="+Uri.EscapeDataString(key));
-            string title=d.Vendor=="AMD"?@"(?:Advanced Micro Devices|AMD)":Regex.Escape(d.Vendor);
+            string title=d.Vendor=="AMD"?@"(?:Advanced Micro Devices(?:, Inc\.)?|AMD)":Regex.Escape(d.Vendor);
             var rows=Regex.Matches(html,@"goToDetails\(""([0-9a-f-]+)""\);[^>]*>(.*?)</a>",RegexOptions.IgnoreCase|RegexOptions.Singleline)
                 .Cast<Match>().Where(m=>Regex.IsMatch(m.Groups[2].Value.Trim(),@"\A"+title+@"(?:\s|$)",RegexOptions.IgnoreCase))
                 .Take(5);

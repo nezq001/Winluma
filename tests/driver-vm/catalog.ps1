@@ -30,7 +30,17 @@ Write-Output "VERIFIED $Vendor CAB SHA256 $($device.Sha256)"
 $assembly.GetType('Wsm.Cabinet').GetMethod('ExtractBounded',$flags).Invoke($null,[object[]]@([string]$file,[string]$output,($cls -eq 'Display')))
 $scan=$assembly.GetType('Wsm.VendorPackage').GetMethod('FindCandidates',$flags)
 $found=@($scan.Invoke($null,[object[]]@($device.PSObject.BaseObject,[string]$output)) | Where-Object {$_.HardwareId -ieq $id -and $_.Version -eq $device.PackageVersion})
-if(!$found.Count){throw "No signed exact INF for $id version $($device.PackageVersion)"}
+if(!$found.Count){
+    Get-ChildItem $output -Recurse -Filter '*.inf' | ForEach-Object {
+        $file=$_.FullName
+        $models=$assembly.GetType('Wsm.InfModels')
+        $matched=$models.GetMethod('MatchingId',$flags).Invoke($null,[object[]]@($file,[string[]]@($id)))
+        $provider=$models.GetMethod('VersionField',$flags).Invoke($null,[object[]]@($file,'Provider',[uint32]1))
+        $valid=$assembly.GetType('Wsm.VendorSignature').GetMethod('VendorInfMatches',$flags).Invoke($null,[object[]]@($file,$Vendor,$cls))
+        Write-Output "INF $($_.Name) matching=$matched provider=$provider valid=$valid"
+        Select-String -Path $file -Pattern '^\s*(DriverVer|Class|CatalogFile)\s*=|PID_8156&REV_3101' | Select-Object -First 8 | ForEach-Object {$_.Line}
+    }
+    throw "No signed exact INF for $id version $($device.PackageVersion)"}
 $device.HardwareIds=[string[]]@('PCI\VEN_0000&DEV_FFFF')
 if($scan.Invoke($null,[object[]]@($device.PSObject.BaseObject,[string]$output)).Length){throw 'Unrelated hardware accepted'}
 Write-Output "PASS $Vendor signed $($found[0].RelativePath) $($found[0].Version) $($found[0].Hash), unrelated hardware rejected"
