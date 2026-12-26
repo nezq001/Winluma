@@ -175,6 +175,9 @@ namespace Wsm
                 if(!VendorPackage.SupportsExtraction(v) && String.IsNullOrWhiteSpace(v.Download))continue;
                 DriverInventory d;
                 byInstance.TryGetValue(v.Instance??"",out d);
+                Version installed,offered;
+                if(v.Download==VendorDrivers.NetKvmIso&&d!=null&&Version.TryParse(d.Version,out installed)&&
+                    Version.TryParse(v.PackageVersion,out offered)&&installed>=offered)continue;
                 string version=String.IsNullOrWhiteSpace(v.PackageVersion)?"":(" • "+v.PackageVersion);
                 string detail=!String.IsNullOrWhiteSpace(v.SearchError)?v.SearchError:
                     !String.IsNullOrWhiteSpace(v.Download)?T(en,"Доступен официальный пакет. Версия пакета и Hardware ID проверяются по INF после загрузки.","Official package available. INF version and exact Hardware ID are checked after download."):

@@ -139,8 +139,8 @@ namespace Wsm
                 };
                 panel.Children.Add(list);
                 if(initial.Vendor=="VirtIO")panel.Children.Add(Txt(T(
-                    @"Выберите папку NetKVM\w11\amd64 из образа virtio-win 0.1.302. Один пакет можно подготовить для нескольких одинаковых адаптеров.",
-                    @"Select NetKVM\w11\amd64 from the virtio-win 0.1.302 image. Stage once for matching adapters."),13,Muted,false));
+                    @"Для ручной проверки выберите папку NetKVM\w11\amd64 из образа virtio-win 0.1.302. Один пакет можно подготовить для нескольких одинаковых адаптеров.",
+                    @"For manual inspection select NetKVM\w11\amd64 from the virtio-win 0.1.302 image. Stage once for matching adapters."),13,Muted,false));
                 var buttons=new WrapPanel();
                 Func<VendorDevice> currentDevice=()=> (VendorDevice)((ComboBoxItem)list.SelectedItem).Tag;
                 var search=Btn(T("Поиск официального пакета","Find official package"),()=>VendorSearch(currentDevice()),false);search.IsEnabled=!vendorBusy&&!driverSearchRunning;buttons.Children.Add(search);
@@ -209,6 +209,9 @@ namespace Wsm
             if(vendorBusy||busy||driverSearchRunning)return;
             string summary=T("Откройте официальный сайт и прочитайте лицензию. Подтвердите скачивание, если принимаете условия. Файл останется локально; EXE не запускается.",
                 "Read the license on the official website. Confirm download if you accept its terms. File stays local; EXE is never executed.")+"\n"+d.Page+"\n"+d.Download;
+            if(d.Download==VendorDrivers.NetKvmIso)summary=T(
+                "Прочитайте лицензию на официальном сайте. Если вы согласны, Winluma скачает только файлы NetKVM для Windows 11 x64 (19,7 МиБ), проверит SHA-256 и подпись каталога. Добавление в Driver Store потребует отдельного подтверждения.",
+                "Read the license on the official site. If you agree, Winluma will download only NetKVM for Windows 11 x64 (19.7 MiB), verify SHA-256 and check the catalog signature. Staging requires separate approval.")+"\n"+d.Page+"\n"+d.Download+"\nSHA-256: "+d.Sha256;
             if(PreviewConfirm(T("Лицензия и загрузка","License and download"),summary,T("Принимаю условия, скачать","Accept terms and download"))){
                 bool english=en;InspectVendor(T("Загрузка драйвера","Driver download"),()=>VendorDrivers.DownloadDetailed(d,english));
             }
