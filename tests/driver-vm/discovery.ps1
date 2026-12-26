@@ -8,7 +8,7 @@ $candidate=Test-Path "$PSScriptRoot\candidate.txt"
 $previous=Join-Path $PSScriptRoot 'previous.exe'
 $upgrade=Test-Path $previous
 $patch122=Test-Path "$PSScriptRoot\patch122.txt"
-$version=if($patch122){'1.2.2'}elseif($candidate){'1.2.1'}else{'1.2.0'}
+$version=if($patch122){'1.2.2-rc.1'}elseif($candidate){'1.2.1'}else{'1.2.0'}
 $key='HKCU:\Software\WindowsSetupManager\UI'
 function Assert-Package($path,$expected){
     if((Get-FileHash $path).Hash -ne $expected){throw "SHA256 mismatch $path"}

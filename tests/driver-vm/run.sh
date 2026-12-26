@@ -277,6 +277,7 @@ if [[ -f "$work/media/discovery.ps1" ]]; then attempts=500; fi
 if [[ -f "$work/media/candidate.txt" ]]; then
   expected=DISCOVERY-$WINLUMA_CANDIDATE
   if [[ -f "$work/media/previous.exe" ]]; then expected=UPGRADE-$WINLUMA_CANDIDATE; fi
+  if [[ "$WINLUMA_CANDIDATE" == 122 ]]; then expected="$expected-rc1"; fi
 fi
 for ((attempt=0; attempt<attempts; attempt++)); do
   if [[ -f "$out/guest.log" ]]; then

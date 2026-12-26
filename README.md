@@ -18,6 +18,8 @@
 
 **[Winluma 1.2.1](https://github.com/nezq001/Winluma/releases/tag/v1.2.1) — стабильная версия.** Установщик и Portable не подписаны. Если вы используете Winquora 1.1.0, скачайте Setup вручную. Старая версия не следует перенаправлению GitHub.
 
+[1.2.2 RC 1](https://github.com/nezq001/Winluma/releases/tag/v1.2.2-rc.1) — предварительный выпуск без подписи. [Изменения и ограничения](docs/releases/1.2.2-rc.1.md). Установка драйверов доступна только для проверенной конфигурации VirtIO Net.
+
 ![Обзор системы в разрабатываемой версии Winluma](docs/screenshots/dashboard.png)
 
 <p align="center">

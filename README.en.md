@@ -18,6 +18,8 @@ Review Windows 11 settings, find compatible drivers and undo supported changes.<
 
 **[Winluma 1.2.1](https://github.com/nezq001/Winluma/releases/tag/v1.2.1) is the stable release.** Setup and Portable are unsigned. Winquora 1.1.0 cannot follow the GitHub redirect. Download Setup manually to upgrade.
 
+[1.2.2 RC 1](https://github.com/nezq001/Winluma/releases/tag/v1.2.2-rc.1) is an unsigned pre-release. [Changes and limitations](docs/releases/1.2.2-rc.1.md). Driver binding is limited to the tested VirtIO Net configuration.
+
 ![System overview in the Winluma development build](docs/screenshots/dashboard.png)
 
 <p align="center">
