@@ -10,7 +10,30 @@ Windows проверяет подписи двух каталогов NetKVM. Н
 
 Успех исходной сборки требует строки `WINLUMA-LAB PASS UI-BATCH-REBOOT-ROLLBACK`. Для исторической 1.1.0 сохранён прямой тест брокера с маркером `WINLUMA-LAB PASS BATCH-REBOOT-ROLLBACK`. Успех старого сценария не заменяет тест интерфейса.
 
-## Загрузка из Winluma и UAC на Windows 11 x64
+## Отказ UAC и проверка четырёх производителей
+
+[Ревизия 82480ae](https://github.com/nezq001/Winluma/tree/82480aec89bf03923b86e83244fb25c5ad390ae5) · [протокол Windows 11 LTSC x64 26100](https://github.com/nezq001/Winluma/actions/runs/51994400350/job/160760251225) · [временные снимки и журнал](https://github.com/nezq001/Winluma/actions/runs/51994400350/artifacts/17931323196).
+
+В workflow Isolated driver VM host включите `run_acceptance`, `test_source`, `live_uac` и `catalog_test`. Гость использует исходящие подключения через NAT. Сценарий с четырьмя пакетами дополнительно загружает около 2,7 ГБ. Для проверки только UAC оставьте `catalog_test` выключенным.
+
+На защищённом рабочем столе зафиксированы семь запросов Wsm.DriverHost.exe. Стенд отменил через Esc первый запрос на подготовку INF, первый запрос на пакетное обновление и первый запрос на откат. Каждый раз Winluma сообщила об отмене. До и после каждого отказа совпали активные INF и версии двух адаптеров, имена и SHA-256 опубликованных OEM INF, содержимое журналов привязок и публикаций и перечень файлов резервных копий с их SHA-256. Проверка не охватывает временные файлы приложения и системные журналы Windows.
+
+После каждого отказа выполнялся повторный запуск операции с подтверждением. Четыре подтверждения позволили добавить пакет, обновить оба VirtIO Net с общей резервной копией и по отдельности откатить оба адаптера. Активные привязки проверены после двух перезагрузок. Испытана учётная запись администратора с разделённым токеном. Запрос пароля администратора у стандартного пользователя остаётся отдельным сценарием.
+
+### Проверка подписанных CAB без установки
+
+[Сценарий проверки](driver-vm/catalog.ps1) вызывает методы установленного приложения в гостевой ОС без повышения прав. Тестовые Hardware ID задаются явно. Для каждого файла проверены размер и SHA-256 из Microsoft Update Catalog, распаковка, подпись каталога, класс, поставщик, секция Models для текущей ОС, Hardware ID и версия. Подставной идентификатор другого устройства отклонён во всех четырёх случаях.
+
+| Пакет в Microsoft Update Catalog | Версия INF | Подписанный INF |
+|---|---|---|
+| [NVIDIA](https://www.catalog.update.microsoft.com/ScopedViewInline.aspx?updateid=f715020b-b583-4f80-b124-ce7cfea03a56) | 32.0.16.1088 | nv_dispig.inf |
+| [AMD](https://www.catalog.update.microsoft.com/ScopedViewInline.aspx?updateid=cb20b9fd-c8b5-4402-b932-2074e7a8c763) | 32.0.11038.3 | u0409716.inf |
+| [Intel](https://www.catalog.update.microsoft.com/ScopedViewInline.aspx?updateid=1c68a01a-c455-4af2-ab3e-43bd801cf21c) | 32.0.101.8860 | iigd_dch.inf |
+| [Realtek](https://www.catalog.update.microsoft.com/ScopedViewInline.aspx?updateid=e4cda890-b9c6-4abb-aaea-55c8287ccd42) | 1156.22.20.0113 | rtu56cx22x64sta.INF |
+
+Подготовка, привязка и откат этих четырёх пакетов на физическом оборудовании не проверялись. Результат поиска может измениться при обновлении каталога.
+
+## Загрузка из Winluma и UAC на Windows 11 x64 (предыдущий прогон)
 
 [Испытанная ревизия 54a0921](https://github.com/nezq001/Winluma/tree/54a09216d5eb68ab3fc910ae749bd5cd1925ee30) · [Протокол](https://github.com/nezq001/Winluma/actions/runs/51988018161/job/160739937303) · [Снимки UAC и журнал гостевой ОС](https://github.com/nezq001/Winluma/actions/runs/51988018161/artifacts/17929100119) · [Архив кандидата](https://github.com/nezq001/Winluma/actions/runs/51988018161/artifacts/17927122630). Срок хранения артефактов ограничен.
 
