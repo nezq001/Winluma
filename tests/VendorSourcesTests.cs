@@ -113,11 +113,29 @@ internal static class VendorSourcesTests
         Check(VendorDrivers.CatalogVersion(realtek,details.Replace("AMD64","ARM64"),26100)==null,"Wrong architecture accepted.");
         Check(VendorDrivers.CatalogVersion(realtek,details,22631)==null,"Newer OS-only driver accepted on an older build.");
         Check(VendorDrivers.CatalogVersion(realtek,details.Replace(">Realtek<",">Other provider<"),26100)==null,"Wrong provider accepted.");
+        foreach(var sample in new[]{
+            new[]{@"PCI\VEN_10DE&DEV_1E02","Display","Video","NVIDIA"},
+            new[]{@"PCI\VEN_1002&DEV_1506&SUBSYS_16031043&REV_C1","Display","Video","Advanced Micro Devices, Inc."},
+            new[]{@"PCI\VEN_8086&DEV_7D55&SUBSYS_0C911028","Display","Video","Intel Corporation"},
+            new[]{@"USB\VID_0BDA&PID_8156&REV_3101","Net","Networking","Realtek"},
+            new[]{@"USB\VID_0BDA&PID_8153&MI_00","Net","Networking","Realtek"}
+        }){
+            var test=Device("Fixture",sample[1],sample[0]);
+            var page=details.Replace("Networking",sample[2]).Replace(">Realtek<",">"+sample[3]+"<")
+                .Replace(@"pci\ven_10ec&amp;dev_8125&amp;subsys_0a6e1028&amp;rev_05",sample[0].Replace("&","&amp;"));
+            Check(VendorDrivers.CatalogVersion(test,page,26100)=="1125.30.508.2026","Missing exact offer: "+sample[0]);
+            Check(VendorDrivers.CatalogVersion(test,page.Replace(sample[2],"Other"),26100)==null,"Wrong class accepted.");
+            Check(VendorDrivers.CatalogVersion(test,page.Replace(">"+sample[3]+"<",">Impostor<"),26100)==null,"Wrong supplier accepted.");
+            test.HardwareIds=new[]{test.Instance};
+            Check(VendorDrivers.CatalogKey(test)==null,"Instance leaked to Catalog.");
+        }
         string url="https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/10/d1dd068b-b5b6-4caf-82d5-41e0956bc4f6_941cc22ac8d37ef751bffcc022f50f37858b6a5d.cab";
         string payload="downloadInformation[0].files[0].url = '"+url+"';\n"+
             "downloadInformation[0].files[0].sha256 = 'oiLxrXyef5fnaCSZZ8N4eBuTuWjoQNS5rkJiRP7CzFI=';";
         string candidate,hash;
         Check(VendorDrivers.CatalogPayload(payload,out candidate,out hash)&&candidate==url&&hash=="A222F1AD7C9E7F97E768249967C378781B93B968E840D4B9AE426244FEC2CC52","Official CAB metadata not recognized.");
+        Check(VendorDrivers.CatalogPayload(payload.Replace("/d/","/c/"),out candidate,out hash),"Official /c/ CAB rejected.");
+        Check(!VendorDrivers.CatalogPayload(payload.Replace("/d/","/x/"),out candidate,out hash),"Unexpected CAB location accepted.");
         Check(!VendorDrivers.CatalogPayload(payload.Replace("catalog.s.download.windowsupdate.com","untrusted.example"),out candidate,out hash),"Untrusted CAB download accepted.");
         Check(!VendorDrivers.CatalogPayload(payload.Replace(".cab",".exe"),out candidate,out hash),"Non-CAB package accepted.");
         Check(!VendorDrivers.CatalogPayload(payload.Split('\n')[0],out candidate,out hash),"Missing hash accepted.");

@@ -102,7 +102,7 @@ namespace Wsm
         private async void VendorSearch(VendorDevice device){
             if(vendorBusy||driverSearchRunning)return;
             vendorBusy=true;vendorOffer=null;vendorNote=null;RefreshDriverPanel();
-            try{vendorOffer=await Task.Run(()=>VendorDrivers.Search(device));}
+            try{vendorOffer=await Task.Run(()=>VendorDrivers.Search(device,true));}
             catch(Exception e){vendorNote=e.GetBaseException().Message;}
             finally{vendorBusy=false;RefreshDriverPanel();}
         }

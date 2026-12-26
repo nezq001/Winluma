@@ -76,12 +76,12 @@ namespace Wsm
             token.ThrowIfCancellationRequested();
             if(stage!=null)stage.Report(1);
             var offers=vendors.Result;
-            // Catalog is a fallback for supported Realtek devices without a WUA offer.
+            // Catalog is a fallback for supported devices without a WUA offer.
             // Limit external metadata lookups and keep the manufacturer's portal when no
             // exact package is confirmed. The search never downloads a driver.
-            var fallback=offers.Where(v=>v.Vendor=="Realtek" && String.IsNullOrWhiteSpace(v.Download) &&
-                VendorPackage.SupportsExtraction(v) && !wua.Result.Any(u=>(v.HardwareIds??new string[0])
-                    .Concat(v.CompatibleIds??new string[0]).Contains(u.HardwareId,StringComparer.OrdinalIgnoreCase))).Take(2).ToArray();
+            var fallback=offers.Where(v=>String.IsNullOrWhiteSpace(v.Download) && VendorDrivers.CatalogKey(v)!=null &&
+                !wua.Result.Any(u=>(v.HardwareIds??new string[0])
+                    .Concat(v.CompatibleIds??new string[0]).Contains(u.HardwareId,StringComparer.OrdinalIgnoreCase))).GroupBy(v=>v.Vendor).SelectMany(g=>g.Select((device,index)=>new{device,index})).OrderBy(x=>x.index).Select(x=>x.device).Take(4).ToArray();
             if(fallback.Length>0){
                 var catalog=Collect("Microsoft Update Catalog",()=>VendorDrivers.SearchAll(fallback,true),errors);
                 var byId=catalog.ToDictionary(x=>x.Instance,StringComparer.OrdinalIgnoreCase);
@@ -176,7 +176,7 @@ namespace Wsm
                 DriverInventory d;
                 byInstance.TryGetValue(v.Instance??"",out d);
                 Version installed,offered;
-                if(v.Download==VendorDrivers.NetKvmIso&&d!=null&&Version.TryParse(d.Version,out installed)&&
+                if((v.Download==VendorDrivers.NetKvmIso||v.CatalogSource!=null)&&d!=null&&Version.TryParse(d.Version,out installed)&&
                     Version.TryParse(v.PackageVersion,out offered)&&installed>=offered)continue;
                 string version=String.IsNullOrWhiteSpace(v.PackageVersion)?"":(" • "+v.PackageVersion);
                 string detail=!String.IsNullOrWhiteSpace(v.SearchError)?v.SearchError:
