@@ -6,6 +6,10 @@ on:
         description: Boot the disposable Windows 11 guest and test both driver bindings
         type: boolean
         default: false
+      catalog_test:
+        description: Verify live Microsoft Catalog packages against four hardware fixtures without staging
+        type: boolean
+        default: false
       live_uac:
         description: With both acceptance and test_source, allow outbound NAT and verify three refusals and four approvals on the secure desktop
         type: boolean
@@ -48,6 +52,21 @@ jobs:
               raise SystemExit(f"Nested KVM unavailable: {error}")
           PY
           docker version --format '{{.Server.Version}}'
+  catalog:
+    if: inputs.catalog_test
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        vendor: [NVIDIA, AMD, Intel, Realtek]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: ./build.ps1
+      - shell: powershell
+        run: ./tests/driver-vm/catalog.ps1 -Vendor ${{ matrix.vendor }}
   candidate:
     if: inputs.run_acceptance && inputs.test_source
     runs-on: windows-2025
