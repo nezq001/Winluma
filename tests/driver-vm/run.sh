@@ -103,8 +103,10 @@ qemu-img create -q -f qcow2 "$work/windows.qcow2" 70G
 cp /usr/share/OVMF/OVMF_VARS_4M.ms.fd "$work/vars.fd"
 swtpm socket --tpm2 --tpmstate "dir=$work/tpm" --ctrl "type=unixio,path=$work/tpm.sock" --daemon
 secondary=(-netdev user,id=lab1,restrict=on -device virtio-net-pci,netdev=lab1,disable-legacy=on,mac=52:54:00:7a:01:02)
+pointer=()
 network=(user,id=lab0,restrict=on)
 if [[ -f "$work/media/live-uac.txt" ]]; then
+  pointer=(-device qemu-xhci,id=labusb -device usb-tablet,bus=labusb.0)
   # Outbound NAT only, no host listeners. Both adapters need a working default route.
   network=(user,id=lab0,ipv6=off)
   secondary=(-netdev user,id=lab1,ipv6=off,net=10.0.3.0/24 -device virtio-net-pci,netdev=lab1,disable-legacy=on,mac=52:54:00:7a:01:02)
@@ -128,7 +130,7 @@ sudo -n qemu-system-x86_64 \
   -drive "if=ide,media=cdrom,readonly=on,format=raw,file=$work/lab.iso" \
   -boot order=c,once=d -display none \
   -netdev "${network[@]}" -device virtio-net-pci,netdev=lab0,disable-legacy=on,mac=52:54:00:7a:01:01 \
-  "${secondary[@]}" \
+  "${secondary[@]}" "${pointer[@]}" \
   -qmp "unix:$work/qmp.sock,server=on,wait=off" -serial "file:$out/guest.log" \
   >"$out/qemu.log" 2>&1 &
 qemu_pid=$!
@@ -169,7 +171,35 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
     client.connect(sys.argv[1])
     stream = client.makefile("rwb")
     stream.readline()
-    for request in [{"execute":"qmp_capabilities"}, {"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":key} for key in sys.argv[2:]]}}]:
+    commands=[{"execute":"qmp_capabilities"}]
+    if sys.argv[2]=="shield":
+        from PIL import Image
+        im=Image.open(sys.argv[3])
+        # Locate the blue and yellow shield quarters in the guest taskbar.
+        def yellow(x,y):
+            r,g,b=im.getpixel((x,y))
+            return r>215 and 145<g<235 and b<85
+        def blue(x,y):
+            r,g,b=im.getpixel((x,y))
+            return r<100 and g<165 and b>120 and b>g+40
+        points=[(x,y) for y in range(im.height-38,im.height-12) for x in range(15,im.width-15)
+                if yellow(x+5,y-5) and yellow(x-5,y+4) and blue(x-5,y-5) and blue(x+5,y+4)]
+        if not points or max(x for x,y in points)-min(x for x,y in points)>12:
+            print("No unique shield on taskbar")
+            sys.exit(0)
+        x=sum(x for x,y in points)//len(points)
+        y=sum(y for x,y in points)//len(points)
+        print("Focus taskbar shield",x,y)
+        events=[{"type":"abs","data":{"axis":axis,"value":value}} for axis,value in
+                [("x",x*32767//im.width),("y",y*32767//im.height)]]
+        commands.append({"execute":"input-send-event","arguments":{"events":events}})
+        for down in (True,False):
+            commands.append({"execute":"input-send-event","arguments":{"events":[{"type":"btn","data":{"button":"left","down":down}}]}})
+    else:
+        commands.append({"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":key} for key in sys.argv[2:]]}})
+    for request in commands:
+        import time
+        time.sleep(0.15)
         stream.write(json.dumps(request).encode() + b"\n")
         stream.flush()
         while True:
@@ -270,7 +300,7 @@ PY
           tesseract "$work/prompt.png" stdout --psm 11 > "$out/consent-$prompts.txt"
           if grep -iq 'user account control' "$out/consent-$prompts.txt"; then break; fi
           # If Windows flashed the taskbar icon, focus the pending window.
-          if [[ $pass == 1 ]]; then guest_keys alt tab; fi
+          if [[ $pass != 3 ]]; then guest_keys shield "$out/consent-$prompts.png"; fi
         done
         cat "$out/consent-$prompts.txt"
         grep -iq 'user account control' "$out/consent-$prompts.txt"
