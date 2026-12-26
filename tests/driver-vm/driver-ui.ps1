@@ -42,7 +42,7 @@ function Confirm-UiPlan($dialog,$action,$verb,$button,[string[]]$expected){
     Invoke-LabUiButton $action $dialog
     if($liveUac){
         $null=Wait-LabUi 'Windows consent prompt' {
-            Get-Process consent -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $proc.SessionId -and $_.Path -ieq "$env:SystemRoot\System32\consent.exe" }
+            Get-Process consent -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $proc.SessionId -and $_.Name -eq 'consent' }
         } 45
         Write-Lab "UAC REQUEST $verb"
     }
@@ -169,6 +169,12 @@ try{
     }
 }catch{
     $failed=$true
+    if($liveUac -and $main){
+        try{
+            $visible=$main.FindAll([TreeScope]::Descendants,[PropertyCondition]::new([AutomationElement]::IsOffscreenProperty,$false))
+            Write-Lab ('UI STATE '+(($visible | ForEach-Object {$_.Current.Name} | Where-Object {$_} | Select-Object -First 55) -join ' | '))
+        }catch{}
+    }
     if($Step -eq 'Rollback'){
         $buttons=$main.FindAll([TreeScope]::Descendants,[PropertyCondition]::new([AutomationElement]::ControlTypeProperty,[ControlType]::Button))
         foreach($b in $buttons){if($b.Current.Name -like 'Roll back*'){Write-Lab "BUTTON $($b.Current.AutomationId) enabled=$($b.Current.IsEnabled) $($b.Current.Name)"}}

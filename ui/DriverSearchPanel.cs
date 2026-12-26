@@ -255,7 +255,7 @@ namespace Wsm
             }
             item.Children.Add(actions);
             panel.Children.Add(new Expander{Header=summary,Content=item,Foreground=Fg,Margin=new Thickness(0,5,0,3),
-                IsExpanded=offer.Status=="missing"||offer.Status=="problem"});
+                IsExpanded=offer.Status=="missing"||offer.Status=="problem"||offer.Status=="vendor"});
         }
 
         private async void StageWuaDriver(UnifiedDriverOffer offer)
