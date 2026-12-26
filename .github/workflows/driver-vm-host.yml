@@ -98,7 +98,7 @@ jobs:
 
   tweaks-ui:
     needs: candidate
-    if: inputs.run_acceptance && inputs.test_source
+    if: inputs.run_acceptance && inputs.test_source && !inputs.live_uac
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     env:

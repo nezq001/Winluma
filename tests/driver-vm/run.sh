@@ -161,6 +161,25 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
 Image.open(ppm).save(png)
 PY
 }
+guest_keys() {
+  sudo -n python3 - "$work/qmp.sock" "$@" <<'PY'
+import json, socket, sys
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+    client.settimeout(5)
+    client.connect(sys.argv[1])
+    stream = client.makefile("rwb")
+    stream.readline()
+    for request in [{"execute":"qmp_capabilities"}, {"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":key} for key in sys.argv[2:]]}}]:
+        stream.write(json.dumps(request).encode() + b"\n")
+        stream.flush()
+        while True:
+            reply = json.loads(stream.readline())
+            if 'error' in reply:
+                raise RuntimeError(reply)
+            if 'return' in reply:
+                break
+PY
+}
 finish() {
   if sudo -n kill -0 "$qemu_pid" 2>/dev/null; then
     snapshot
@@ -236,31 +255,28 @@ for ((attempt=0; attempt<attempts; attempt++)); do
         [[ $prompts -eq $((approved+1)) && $approved -lt 4 ]]
         verb=$(grep -a '^UAC REQUEST ' "$out/guest.log" | tail -1 | tr -d '\r')
         [[ "$verb" == "UAC REQUEST ${requests[$approved]}" ]]
-        sleep 2
-        snapshot
-        test -s "$out/last-screen.png"
-        cp "$out/last-screen.png" "$out/consent-$prompts.png"
-        tesseract "$out/consent-$prompts.png" stdout --psm 11 > "$out/consent-$prompts.txt"
+        for pass in 1 2 3; do
+          sleep 3
+          snapshot
+          test -s "$out/last-screen.png"
+          cp "$out/last-screen.png" "$out/consent-$prompts.png"
+          python3 - "$out/consent-$prompts.png" "$work/prompt.png" <<'PY'
+from PIL import Image
+import sys
+im=Image.open(sys.argv[1])
+x,y=im.width//2,im.height//2
+im.crop((x-320,y-300,x+320,y+300)).resize((1280,1200)).save(sys.argv[2])
+PY
+          tesseract "$work/prompt.png" stdout --psm 11 > "$out/consent-$prompts.txt"
+          if grep -iq 'user account control' "$out/consent-$prompts.txt"; then break; fi
+          # If Windows flashed the taskbar icon, focus the pending window.
+          if [[ $pass == 1 ]]; then guest_keys alt tab; fi
+        done
+        cat "$out/consent-$prompts.txt"
         grep -iq 'user account control' "$out/consent-$prompts.txt"
         grep -Eiq 'wsm[.]driverhost[.]exe' "$out/consent-$prompts.txt"
         grep -iq 'unknown publisher' "$out/consent-$prompts.txt"
-        sudo -n python3 - "$work/qmp.sock" <<'PY'
-import json, socket, sys
-with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-    client.settimeout(5)
-    client.connect(sys.argv[1])
-    stream = client.makefile("rwb")
-    stream.readline()
-    for request in [{"execute":"qmp_capabilities"}, {"execute":"send-key","arguments":{"keys":[{"type":"qcode","data":key} for key in ("alt","y")]}}]:
-        stream.write(json.dumps(request).encode() + b"\n")
-        stream.flush()
-        while True:
-            reply = json.loads(stream.readline())
-            if 'error' in reply:
-                raise RuntimeError(reply)
-            if 'return' in reply:
-                break
-PY
+        guest_keys alt y
         echo "UAC verified $verb"
         approved=$prompts
       fi

@@ -39,11 +39,20 @@ function Read-Preview($title,[string[]]$expected) {
 }
 function Confirm-UiPlan($dialog,$action,$verb,$button,[string[]]$expected){
     if(Get-Process -Name Wsm.DriverHost -ErrorAction SilentlyContinue){throw 'Unexpected broker before consent'}
+    if($liveUac){
+        $shell=New-Object -ComObject WScript.Shell
+        $null=$shell.AppActivate($proc.Id)
+        (Find-LabUiControl $dialog ([ControlType]::Button) $action).SetFocus()
+        Start-Sleep -Milliseconds 500
+    }
     Invoke-LabUiButton $action $dialog
     if($liveUac){
         $null=Wait-LabUi 'Windows consent prompt' {
             Get-Process consent -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $proc.SessionId -and $_.Name -eq 'consent' }
         } 45
+        Start-Sleep -Seconds 2
+        $prompt=Get-Process consent -ErrorAction SilentlyContinue | Where-Object SessionId -EQ $proc.SessionId
+        if($prompt.MainWindowHandle -ne [IntPtr]::Zero){$null=$shell.AppActivate($prompt.Id)}
         Write-Lab "UAC REQUEST $verb"
     }
     $child=Wait-LabUi 'installed driver broker' {
