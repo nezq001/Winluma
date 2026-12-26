@@ -178,6 +178,7 @@ try {
         }
         New-Item -ItemType Directory -Path $root, $evidence -Force | Out-Null
         if(Test-Path "$PSScriptRoot\driver-ui.ps1"){
+            if(Test-Path "$PSScriptRoot\catalog.ps1"){Copy-Item "$PSScriptRoot\catalog.ps1" -Destination $root}
             if(Test-Path "$PSScriptRoot\live-uac.txt"){Copy-Item "$PSScriptRoot\live-uac.txt" -Destination $root}
             Copy-Item "$PSScriptRoot\driver-ui.ps1","$PSScriptRoot\desktop.ps1" -Destination $root
         }
@@ -318,6 +319,24 @@ try {
     }
     $restored = Write-Phase Restored
     if($driverUI){ & "$root\driver-ui.ps1" Verify }
+    if($liveUac -and (Test-Path "$root\catalog.ps1")){
+        $sid=(Get-LocalUser -Name LabOperator).SID.Value
+        $profilePath=(Get-CimInstance Win32_UserProfile | Where-Object SID -EQ $sid).LocalPath
+        if(!$profilePath){throw 'No operator profile'}
+        $failed=@()
+        foreach($vendor in 'AMD','Realtek','Intel','NVIDIA'){
+            Write-Lab "CATALOG start $vendor"
+            $reader=Start-Process powershell.exe -Credential $credential -LoadUserProfile -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File $root\catalog.ps1 $vendor"
+            $observer=Get-Process -Id $reader.Id
+            $null=$observer.Handle
+            if(!$observer.WaitForExit(600000)){throw "Catalog timeout $vendor"}
+            $observer.WaitForExit()
+            $lines=Get-Content -LiteralPath "$profilePath\catalog-$vendor.txt"
+            foreach($line in $lines){Write-Lab "CATALOG $line"}
+            if($observer.ExitCode -ne 0 -or !($lines -match "^PASS $vendor signed")){$failed+=$vendor}
+        }
+        if($failed.Count){throw "Catalog failures: $failed"}
+    }
     Remove-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name $taskName -ErrorAction SilentlyContinue
     if($liveUac){Write-Lab 'WINLUMA-LAB PASS LIVE-UAC-UI-BATCH-REBOOT-ROLLBACK'}
     elseif($driverUI){Write-Lab 'WINLUMA-LAB PASS UI-BATCH-REBOOT-ROLLBACK'}

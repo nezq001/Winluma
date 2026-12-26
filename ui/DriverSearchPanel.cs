@@ -130,8 +130,8 @@ namespace Wsm
             var head=new StackPanel();
             var lead=Txt(T("Найдите драйверы для этого компьютера","Find drivers for this computer"),22,Fg,true);
             head.Children.Add(lead);
-            var detail=Txt(T("Driver Store, Windows Update и официальные источники производителей. Поиск не устанавливает и не добавляет пакеты.",
-                "Driver Store, Windows Update and official manufacturer sources. Search does not stage or install packages."),13,Muted,false);
+            var detail=Txt(T("Поиск не меняет драйверы. Для поиска в каталоге Microsoft передаётся Hardware ID модели без идентификатора экземпляра.",
+                "Search leaves drivers unchanged. Microsoft Update Catalog receives the model hardware ID without the device instance path."),13,Muted,false);
             detail.Margin=new Thickness(0,6,0,12);head.Children.Add(detail);
             var scan=Btn(driverSearchRunning?T("Идёт поиск…","Searching…"):T("Поиск","Search"),SearchDrivers,true);
             scan.IsEnabled=!driverSearchRunning&&!vendorBusy&&!loadingCandidates;scan.Width=200;scan.MinHeight=45;scan.FontSize=16;

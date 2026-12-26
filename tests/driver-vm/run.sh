@@ -46,6 +46,7 @@ prepare() {
     if [[ "${WINLUMA_LIVE_UAC:-}" == true ]]; then
       sudo -n apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
       touch "$work/media/live-uac.txt"
+      if [[ "${WINLUMA_CATALOG_TEST:-}" == true ]]; then cp tests/driver-vm/catalog.ps1 "$work/media/"; fi
     fi
     cp tests/driver-vm/driver-ui.ps1 "$work/media/"
     head -n 3 tests/driver-vm/media-sha256.txt > "$out/media-sha256.txt"
@@ -266,6 +267,7 @@ if [[ -f "$work/media/discovery.ps1" ]]; then expected=DISCOVERY-120; fi
 if [[ -f "$work/media/published.ps1" ]]; then expected=PUBLISHED-110-$MODE; fi
 if [[ "${WINLUMA_UPDATE_VM:-}" == true ]]; then expected=SIGNED-UPDATE-ROLLBACK; fi
 attempts=225
+if [[ -f "$work/media/catalog.ps1" ]]; then attempts=270; fi
 handled=0
 if [[ -f "$work/media/live-uac.txt" ]]; then
   expected=LIVE-UAC-UI-BATCH-REBOOT-ROLLBACK

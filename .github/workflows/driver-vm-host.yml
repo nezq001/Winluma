@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
       catalog_test:
-        description: Verify live Microsoft Catalog packages against four hardware fixtures without staging
+        description: Check four live packages in Windows 11 after the live UAC test (requires acceptance, test_source and live_uac)
         type: boolean
         default: false
       live_uac:
@@ -36,6 +36,10 @@ jobs:
         shell: bash
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
+          if [[ "${{ inputs.catalog_test }}" == true && "${{ inputs.run_acceptance && inputs.test_source && inputs.live_uac }}" != true ]]; then
+            echo "catalog_test requires run_acceptance, test_source and live_uac" >&2
+            exit 1
+          fi
           uname -m
           free -m
           df -h / /mnt
@@ -52,21 +56,6 @@ jobs:
               raise SystemExit(f"Nested KVM unavailable: {error}")
           PY
           docker version --format '{{.Server.Version}}'
-  catalog:
-    if: inputs.catalog_test
-    runs-on: windows-2025
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        vendor: [NVIDIA, AMD, Intel, Realtek]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - run: ./build.ps1
-      - shell: powershell
-        run: ./tests/driver-vm/catalog.ps1 -Vendor ${{ matrix.vendor }}
   candidate:
     if: inputs.run_acceptance && inputs.test_source
     runs-on: windows-2025
@@ -99,6 +88,7 @@ jobs:
       - name: Prepare Windows 11 media and signed driver packages
         shell: bash
         env:
+          WINLUMA_CATALOG_TEST: ${{ inputs.catalog_test }}
           WINLUMA_LIVE_UAC: ${{ inputs.live_uac }}
           WINLUMA_TEST_SOURCE: ${{ inputs.test_source }}
         run: bash tests/driver-vm/run.sh prepare
