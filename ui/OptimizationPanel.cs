@@ -55,7 +55,7 @@ namespace Wsm
             row.Children.Add(Btn(label+"  ↗",()=>OpenWindowsSetting(uri),false));
         }
         private void OptimizationTools(bool privacy){
-            var panel=new StackPanel();panel.Children.Add(Txt(T("Системные параметры и диагностика","Windows settings and diagnostics"),16,Fg,true));
+            var panel=new StackPanel();
             var row=new WrapPanel{Margin=new Thickness(0,8,0,0)};panel.Children.Add(row);
             if(privacy){
                 SettingButton(row,T("Диагностика и отзывы","Diagnostics & feedback"),"privacy-feedback");
@@ -87,9 +87,9 @@ namespace Wsm
                 SettingButton(row,T("Визуальные эффекты","Visual effects"),"easeofaccess-visualeffects");
                 SettingButton(row,T("Фоновые приложения","Background apps"),"appsfeatures");
             }
-            panel.Children.Add(Txt(T("Эти кнопки открывают штатные параметры Windows или выполняют диагностику. Изменения в системных окнах управляются Windows.",
-                "These buttons open Windows settings or collect diagnostics. Changes made in Windows settings are managed by Windows."),12,Muted,false));
-            body.Children.Add(Surface(panel));
+            panel.Children.Add(Txt(T("Стрелка ↗ открывает параметры Windows. Изменения там не попадут в журнал Winluma.",
+                "The ↗ links open Windows Settings. Changes made there stay outside Winluma history."),13,Muted,false));
+            body.Children.Add(Surface(new Expander{Header=Txt(T("Диагностика и ссылки на параметры Windows","Diagnostics and Windows Settings links"),15,Fg,true),Foreground=Fg,Content=panel}));
         }
         private void NamedProfiles(){
             var panel=new StackPanel();panel.Children.Add(Txt(T("Мои профили","My profiles"),17,Fg,true));
@@ -138,8 +138,11 @@ namespace Wsm
             bool privacy=page=="privacy",showPresets=page=="optimization"||page=="profiles";
             var selected=privacy?privacyChosen:chosen;
             string[] keys=privacy?ProfileEngine.Keys.Where(k=>ProfileEngine.Category(k,true)=="Privacy").ToArray():ProfileEngine.Keys;
-            Heading(Label(pages.First(p=>p.Id==page)),T("Настройте только выбранные параметры. Перед применением Winluma покажет исходное состояние и запишет его для отката.",
-                "Choose the settings to change. Review the original state before Winluma applies and records it for rollback."));
+            string purpose=privacy?T("Управляйте тем, какие сведения получают сайты и приложения.","Choose what websites and apps can learn about you."):
+                page=="profiles"?T("Сохраните набор настроек и используйте его повторно.","Save a group of settings to reuse later."):
+                showPresets?T("Выберите сценарий, затем проверьте предложенные изменения.","Choose a preset, then review the proposed changes."):
+                T("Отметьте нужное. Перед применением вы увидите список изменений.","Select settings to preview before applying them.");
+            Heading(Label(pages.First(p=>p.Id==page)),purpose);
             var presetButtons=new Dictionary<string,Button>();
             TextBlock presetInfo=null;
             if(showPresets){
@@ -154,23 +157,32 @@ namespace Wsm
             if(page=="profiles")NamedProfiles();
             if(page=="optimization"||privacy)OptimizationTools(privacy);
             var blocked=new Dictionary<string,string>();var controls=new Dictionary<string,CheckBox>();
-            var states=new Dictionary<string,string>();
+            var states=new Dictionary<string,string>();var values=new Dictionary<string,string>();
             foreach(string key in keys){
-                try{states[key]=ProfileEngine.Current(key,en)+"  →  "+ProfileEngine.Target(key,en);}
+                try{string transition;states[key]=ProfileEngine.CurrentSummary(key,en,out transition);values[key]=transition;}
                 catch(Exception error){blocked[key]=error.GetBaseException().Message;}
             }
             string[] visible=keys;
-            Panel sections=body;
+            Panel sections=body;var actions=new StackPanel();
             var categories=new StackPanel{Width=182,Margin=new Thickness(0,0,12,0)};
             if(page=="tweaks"){
                 if(focusSetting!=null){tweakQuery="";favoritesOnly=false;selectedTweaksOnly=false;tweakCategory=ProfileEngine.Category(focusSetting,true);}
-                var favorites=Favorites();var filters=new StackPanel();var bar=new WrapPanel();
+                var favorites=Favorites();var bar=new WrapPanel();
                 var query=new TextBox{Text=tweakQuery,Width=230,Margin=new Thickness(0,0,8,0),Padding=Pad(7,5),Background=Bg,Foreground=Fg,BorderBrush=Line};
-                AutomationProperties.SetName(query,T("Поиск настроек","Filter settings"));bar.Children.Add(query);
+                AutomationProperties.SetName(query,T("Поиск настроек","Filter settings"));
+                var box=new Grid{VerticalAlignment=VerticalAlignment.Top};box.Children.Add(query);
+                var placeholder=Txt(T("Найти настройку","Find a setting"),13,Muted,false);
+                placeholder.IsHitTestVisible=false;placeholder.Margin=Pad(9,4);box.Children.Add(placeholder);
+                placeholder.Visibility=query.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
+                query.TextChanged+=delegate{placeholder.Visibility=query.Text.Length==0?Visibility.Visible:Visibility.Collapsed;};
+                query.KeyDown+=delegate(object sender,System.Windows.Input.KeyEventArgs e){
+                    if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;tweakQuery=query.Text.Trim();Render();}
+                };
+                bar.Children.Add(box);
                 bar.Children.Add(Btn(T("Найти","Filter"),delegate{tweakQuery=query.Text.Trim();Render();},false));
                 var only=new CheckBox{Content=Txt(T("Избранное","Favorites"),13,Fg,false),IsChecked=favoritesOnly,VerticalAlignment=VerticalAlignment.Center};
                 only.Checked+=delegate{favoritesOnly=true;tweakQuery=query.Text.Trim();Render();};
-                only.Unchecked+=delegate{favoritesOnly=false;tweakQuery=query.Text.Trim();Render();};bar.Children.Add(only);filters.Children.Add(bar);
+                only.Unchecked+=delegate{favoritesOnly=false;tweakQuery=query.Text.Trim();Render();};bar.Children.Add(only);actions.Children.Add(bar);
                 var picked=new CheckBox{Content=Txt(T("Только выбранное","Selected only"),13,Fg,false),Margin=new Thickness(12,0,0,0),IsChecked=selectedTweaksOnly,VerticalAlignment=VerticalAlignment.Center};
                 picked.Click+=delegate{selectedTweaksOnly=picked.IsChecked==true;tweakQuery=query.Text.Trim();Render();};
                 bar.Children.Add(picked);
@@ -184,10 +196,11 @@ namespace Wsm
                 }
                 visible=keys.Where(k=>(tweakCategory==null||tweakCategory==ProfileEngine.Category(k,true))&&
                     (!selectedTweaksOnly||selected.Contains(k))&&(!favoritesOnly||favorites.Contains(k))&&(k+" "+ProfileEngine.Label(k,en)+" "+ProfileEngine.Detail(k,en)+" "+ProfileEngine.Category(k,en)).IndexOf(tweakQuery,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
-                filters.Children.Add(Txt(T("Найдено ","Matches ")+visible.Length+" / "+keys.Length,12,Muted,false));body.Children.Add(Surface(filters));
+                var matches=Txt(T("Найдено ","Matches ")+visible.Length+" / "+keys.Length,12,Muted,false);
+                matches.Margin=new Thickness(18,0,0,0);bar.Children.Add(matches);
             }
-            var actions=new StackPanel();var ops=new WrapPanel();actions.Children.Add(ops);
-            var summary=Txt("",13,Muted,false);actions.Children.Add(summary);
+            var ops=new WrapPanel();actions.Children.Add(ops);
+            var summary=Txt("",13,Muted,true);summary.Margin=new Thickness(8,0,0,6);
             var review=Btn(T("Просмотр изменений","Review changes"),delegate{
                 string[] available=Ordered(keys,selected).Where(k=>!blocked.ContainsKey(k)).ToArray();if(!EnsureSelected(available))return;
                 bool english=en;string title=T("Применить выбранные настройки?","Apply selected settings?");
@@ -196,7 +209,7 @@ namespace Wsm
                 if(skipped.Length>0)details+="\n\n"+T("Недоступные настройки будут пропущены","Unavailable settings will be skipped")+"\n"+
                     String.Join("\n",skipped.Select(k=>ProfileEngine.Label(k,english)+" — "+blocked[k]));
                 if(PreviewConfirm(title,details,T("Применить","Apply")))RunAction(title,()=>ProfileEngine.Apply(available,english));
-            },true);ops.Children.Add(review);
+            },true);Primary(review);ops.Children.Add(review);
             ops.Children.Add(Btn(T("Снять все отметки","Clear selection"),delegate{selected.Clear();if(!privacy)preset="";Render();},false));
             var reveal=Btn(T("Показать выбранное","Reveal selection"),delegate{
                 tweakQuery="";favoritesOnly=false;tweakCategory=null;selectedTweaksOnly=true;Render();
@@ -212,7 +225,7 @@ namespace Wsm
                     string file=Browse(true,"wsm-profile");if(file!=null)ProfileEngine.Export(file,selectedKeys);
                 },false));
             }
-            body.Children.Add(Surface(actions));
+            ops.Children.Add(summary);body.Children.Add(Surface(actions));
             if(page=="tweaks"){
                 var split=new DockPanel();
                 DockPanel.SetDock(categories,Dock.Left);split.Children.Add(categories);
@@ -224,7 +237,7 @@ namespace Wsm
                 summary.Text=T("Выбрано ","Selected ")+count+(unavailable>0?"  ·  "+T("Недоступно ","Unavailable ")+unavailable:"");
                 if(page=="tweaks"){
                     int hidden=selected.Except(visible).Count();
-                    summary.Text+=T("  ·  Скрыто ","  ·  Hidden ")+hidden;
+                    if(hidden>0)summary.Text+=T("  ·  Скрыто ","  ·  Hidden ")+hidden;
                     reveal.Visibility=hidden>0?Visibility.Visible:Visibility.Collapsed;
                 }
                 review.IsEnabled=count>unavailable;
@@ -236,7 +249,9 @@ namespace Wsm
                 var panel=new StackPanel();panel.Children.Add(Txt(group.Key,17,Fg,true));
                 foreach(string id in group){
                     string key=id;var row=new StackPanel{Margin=new Thickness(0,9,0,5)};
-                    var check=new CheckBox{Tag=key,Foreground=Fg,IsChecked=selected.Contains(key),Content=Txt(ProfileEngine.Label(key,en),14,Fg,true)};
+                    var check=new CheckBox{Tag=key,Foreground=Fg,IsChecked=selected.Contains(key),Content=Txt(ProfileEngine.Label(key,en),14,Fg,true),
+                        VerticalContentAlignment=VerticalAlignment.Center,Padding=new Thickness(6,4,4,4)};
+                    AutomationProperties.SetName(check,ProfileEngine.Label(key,en));
                     controls.Add(key,check);
                     if(page=="tweaks"){
                         var title=new DockPanel();var favorites=Favorites();
@@ -246,12 +261,17 @@ namespace Wsm
                             Render();
                         },false);AutomationProperties.SetName(star,T("Изменить избранное: ","Toggle favorite: ")+ProfileEngine.Label(key,en));DockPanel.SetDock(star,Dock.Right);title.Children.Add(star);title.Children.Add(check);row.Children.Add(title);
                     }else row.Children.Add(check);
-                    var detail=Txt(ProfileEngine.Detail(key,en),13,Muted,false);detail.Margin=new Thickness(0,3,0,4);
-                    if(page=="tweaks"){
-                        AutomationProperties.SetName(check,ProfileEngine.Label(key,en));
-                        row.Children.Add(new Expander{Header=T("Описание","Details"),Foreground=Muted,Content=detail});
-                    }else row.Children.Add(detail);
-                    if(states.ContainsKey(key))row.Children.Add(Txt((page=="tweaks"?T("Сейчас → цель   ","Current → target   "):"")+states[key],13,Accent,true));else{check.IsEnabled=false;row.Children.Add(Txt(T("Недоступно","Unavailable")+"  ·  "+blocked[key],12,Muted,false));}
+                    if(states.ContainsKey(key)){
+                        string currentState=T("Сейчас — ","Current — ")+states[key];
+                        string explanation=ProfileEngine.Detail(key,en);
+                        AutomationProperties.SetHelpText(check,currentState+". "+explanation);
+                        var detail=Txt(explanation+Environment.NewLine+T("Текущее и выбранное значения   ","Current and proposed values   ")+values[key],13,Muted,false);
+                        detail.Margin=new Thickness(20,5,8,5);
+                        var show=new Expander{Header=Txt(currentState,13,Muted,false),Foreground=Muted,Content=detail,
+                            Margin=new Thickness(0,0,0,2),ToolTip=T("Что изменится","What will change")};
+                        AutomationProperties.SetName(show,T("Подробнее — ","More about ")+ProfileEngine.Label(key,en));
+                        row.Children.Add(show);
+                    }else{check.IsEnabled=false;row.Children.Add(Txt(T("Недоступно","Unavailable")+"  ·  "+blocked[key],12,Muted,false));}
                     check.Checked+=delegate{
                         if(blocked.ContainsKey(key)){check.IsChecked=false;return;}
                         var conflict=ProfileEngine.ConflictGroup(key);

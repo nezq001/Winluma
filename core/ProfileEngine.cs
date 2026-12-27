@@ -203,6 +203,24 @@ namespace Wsm
                 return state.Before==1?(en?"On (1)":"Вкл. (1)"):(en?"Off (0)":"Выкл. (0)");
             return state.Before.Value.ToString(CultureInfo.InvariantCulture);
         }
+        // Use the same snapshot for the readable state and the expandable value comparison.
+        internal static string CurrentSummary(string key,bool en,out string comparison)
+        {
+            var s=Get(key);
+            var state=Read(s,true);
+            var goal=Goal(s,state);
+            comparison=Format(s,state,en)+"  →  "+Format(s,goal,en);
+            if(s.Kind==SettingKind.Power)return Platform.PowerPlanName(Guid.Parse(state.BeforeScheme));
+            if(s.Kind==SettingKind.Sticky||!state.Before.HasValue)return Format(s,state,en);
+            int v=state.Before.Value;
+            if(key=="hidden"&&(v==1||v==2))return v==1?(en?"Shown":"Видны"):(en?"Hidden":"Скрыты");
+            if(key=="this-pc"&&(v==1||v==2))return v==1?(en?"This PC":"Этот компьютер"):(en?"Home":"Главная");
+            if(v!=0&&v!=1||key=="hidden"||key=="this-pc")return en?"Custom value":"Другое значение";
+            if(key=="extensions")return v==0?(en?"Shown":"Видны"):(en?"Hidden":"Скрыты");
+            if(key=="drag-outline")return v==0?(en?"Outline":"Только контур"):(en?"Whole window":"Окно целиком");
+            if(key=="language-list-off")return v==1?(en?"Access limited":"Доступ ограничен"):(en?"Access allowed":"Доступ разрешён");
+            return v==1?(en?"On":"Включено"):(en?"Off":"Выключено");
+        }
         public static string Target(string key,bool en) { var s=Get(key);return Format(s,Goal(s),en); }
         public static string Current(string key,bool en) { var s=Get(key);return Format(s,Read(s,true),en); }
         internal static string[] ValidateSelection(string[] keys)

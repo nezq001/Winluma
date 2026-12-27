@@ -53,6 +53,14 @@ internal static class ProfileOptimizationTests
         ProfileEngine.TestPrefix=branch+"\\";ProfileEngine.Data=root;ProfileEngine.PlatformOverride=fake;
         const string gameBar=@"Software\Microsoft\GameBar";
         try {
+            string values;
+            Check(ProfileEngine.CurrentSummary("extensions",true,out values)=="Windows default"&&values.EndsWith("→  0"),"Windows default is not an inferred switch state");
+            using(var explorer=Registry.CurrentUser.CreateSubKey(ProfileEngine.TestPrefix+@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced")){
+                explorer.SetValue("HideFileExt",1);
+                Check(ProfileEngine.CurrentSummary("extensions",false,out values)=="Скрыты"&&values=="1  →  0","inverted extension setting has readable current state and exact details");
+                explorer.DeleteValue("HideFileExt");
+            }
+            Check(ProfileEngine.CurrentSummary("sticky-keys-shortcut-off",true,out values)=="Shortcut on"&&values.EndsWith("Shortcut off")&&fake.Writes.Count==0,"summarizing a shortcut never changes it");
             foreach(var preset in new[]{"Gaming","Work","Developer","Balanced"})ProfileEngine.ValidateSelection(ProfileEngine.Preset(preset));
             Check(ProfileEngine.Preset("Gaming").Contains("game-mode")&&ProfileEngine.Preset("Gaming").Contains("power-performance"),"Gaming preset includes Game Mode and existing plan");
             Check(ProfileEngine.Preset("Balanced").Contains("language-list-off")&&ProfileEngine.Category("app-launch-tracking-off",true)=="Privacy","documented privacy preferences categorized");

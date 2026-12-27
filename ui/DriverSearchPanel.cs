@@ -128,21 +128,28 @@ namespace Wsm
         private void DriverSearchHeader()
         {
             var head=new StackPanel();
-            var lead=Txt(T("Найдите драйверы для этого компьютера","Find drivers for this computer"),22,Fg,true);
-            head.Children.Add(lead);
-            var detail=Txt(T("Поиск не меняет драйверы. Для поиска в каталоге Microsoft передаётся Hardware ID модели без идентификатора экземпляра.",
-                "Search leaves drivers unchanged. Microsoft Update Catalog receives the model hardware ID without the device instance path."),13,Muted,false);
-            detail.Margin=new Thickness(0,6,0,12);head.Children.Add(detail);
-            head.Children.Add(Txt(T("Обновляйте видеокарты NVIDIA в NVIDIA App, а AMD Radeon — в AMD Software. Winluma исключает их из поиска.",
-                "Use NVIDIA App for NVIDIA graphics and AMD Software for Radeon. Winluma skips these graphics updates."),12,Muted,false));
+            var row=new DockPanel{Margin=new Thickness(0,4,0,4)};
             var scan=Btn(driverSearchRunning?T("Идёт поиск…","Searching…"):T("Поиск","Search"),SearchDrivers,true);
-            scan.IsEnabled=!driverSearchRunning&&!vendorBusy&&!loadingCandidates;scan.Width=200;scan.MinHeight=45;scan.FontSize=16;
-            scan.HorizontalAlignment=HorizontalAlignment.Left;
-            var actions=new WrapPanel();actions.Children.Add(scan);
+            Primary(scan);scan.Width=164;scan.MinHeight=46;scan.FontSize=16;
+            scan.IsEnabled=!driverSearchRunning&&!vendorBusy&&!loadingCandidates;
+            scan.Margin=new Thickness(16,0,0,0);scan.VerticalAlignment=VerticalAlignment.Center;
+            DockPanel.SetDock(scan,Dock.Right);row.Children.Add(scan);
+            row.Children.Add(SectionIcon("\uE950",false));
+            var intro=new StackPanel();
+            intro.Children.Add(Txt(T("Проверить драйверы","Check for driver updates"),20,Fg,true));
+            intro.Children.Add(Txt(T("Поиск покажет доступные версии и устройства без драйвера. Установка запускается отдельно.",
+                "Find available versions and missing drivers. Installation is a separate step."),13,Muted,false));
+            row.Children.Add(intro);head.Children.Add(row);
+            var actions=new WrapPanel{Margin=new Thickness(0,12,0,0)};
             var local=Btn(T("Поиск без интернета","Search offline"),ScanDriverStore,false);
-            local.IsEnabled=scan.IsEnabled;local.MinHeight=45;actions.Children.Add(local);
+            local.IsEnabled=scan.IsEnabled;actions.Children.Add(local);
+            var info=Txt(T("Источники — Windows Update, производители и локальное хранилище. Обновления видеокарт NVIDIA и AMD исключены. Используйте NVIDIA App или AMD Software для Radeon. Поиск без интернета обновляет только локальные варианты.",
+                "Sources include Windows Update, manufacturers and the local Driver Store. Use NVIDIA App or AMD Software for Radeon graphics updates. Offline search refreshes local packages only."),13,Muted,false);
+            info.MaxWidth=440;info.Margin=new Thickness(20,5,4,8);
+            actions.Children.Add(new Expander{Header=T("Что входит в поиск","What we check"),Content=info,Foreground=Fg,Margin=new Thickness(8,6,0,0)});
             head.Children.Add(actions);
-            if(driverSearchResult!=null)head.Children.Add(Txt(T("Поиск без интернета обновляет только локальные версии. Сетевые предложения сохраняются.","Offline search refreshes only local versions. Existing online offers are retained."),12,Muted,false));
+            head.Children.Add(Txt(T("Каталог Microsoft получает только ID модели устройства.","Microsoft Update Catalog receives the device model ID only."),12,Muted,false));
+            if(!DriverCenter.Installed)head.Children.Add(Txt(T("Для установки и отката драйверов нужен Setup.","Use Setup to install or roll back drivers."),13,Muted,false));
             if(loadingCandidates)head.Children.Add(Txt(T("Проверяем локальное хранилище драйверов…","Checking the local Driver Store…"),13,Muted,false));
             if(driverSearchRunning){
                 bool stopping=driverScanCancel!=null&&driverScanCancel.IsCancellationRequested;
@@ -176,8 +183,8 @@ namespace Wsm
                 foreach(string error in driverSearchResult.Errors??new string[0]){
                     var message=Txt(error,13,Muted,false);message.Margin=new Thickness(0,5,0,0);head.Children.Add(message);
                 }
-                if(updates==0){
-                    string localStatus=T("Новых локальных версий пока нет.","No newer local versions yet.");
+                if(updates==0&&available.Length>0){
+                    string localStatus=T("Локальных обновлений нет.","No local updates found.");
                     if(EligibleBatchOffers().Length>0)localStatus+=" "+T("Внешние пакеты можно проверить отдельно.","External packages can be reviewed separately.");
                     head.Children.Add(Txt(localStatus,13,Muted,false));
                 }

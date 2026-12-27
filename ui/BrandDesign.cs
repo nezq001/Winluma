@@ -11,21 +11,21 @@ namespace Wsm
     internal static class BrandDesign
     {
         internal const string Product="Winluma",ShortName="Winluma",Slogan="Make Windows yours.";
-        internal const string DarkBackground="#15171C",LightBackground="#F3F5F8";
-        internal const string DarkRail="#101217",LightRail="#E8EDF3";
-        internal const string DarkCard="#1D2027",LightCard="#FFFFFF";
-        internal const string DarkLine="#353A44",LightLine="#D5DCE6";
+        internal const string DarkBackground="#11141B",LightBackground="#F5F7FB";
+        internal const string DarkRail="#0E1117",LightRail="#EDF1F8";
+        internal const string DarkCard="#1B202B",LightCard="#FFFFFF";
+        internal const string DarkLine="#303848",LightLine="#D9E0EC";
         internal const string DarkText="#EEF0F5",LightText="#202631";
-        internal const string DarkMuted="#AAB4C2",LightMuted="#586679";
-        internal const string DarkAccent="#A5B9FF",LightAccent="#314FB8";
-        internal const string DarkTint="#282D47",LightTint="#E4EAFF";
-        internal const int RailWidth=220,RailCompactWidth=68,Radius=8,PagePadding=28;
+        internal const string DarkMuted="#B0BBCE",LightMuted="#506078";
+        internal const string DarkAccent="#A6BFFF",LightAccent="#294AB4";
+        internal const string DarkTint="#253452",LightTint="#DFE8FF";
+        internal const int RailWidth=220,RailCompactWidth=68,Radius=12,PagePadding=28;
         internal static bool Motion { get {return SystemParameters.ClientAreaAnimation&&!SystemParameters.HighContrast;} }
 
         internal static Style ButtonStyle()
         {
             string triggers=Motion?@"<Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName='hover' Storyboard.TargetProperty='Opacity' To='0.10' Duration='0:0:0.12'/></Storyboard></BeginStoryboard></Trigger.EnterActions><Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName='hover' Storyboard.TargetProperty='Opacity' To='0' Duration='0:0:0.12'/></Storyboard></BeginStoryboard></Trigger.ExitActions>":"<Setter TargetName='hover' Property='Opacity' Value='0.10'/>";
-            return (Style)XamlReader.Parse(@"<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'><Grid><Border x:Name='frame' CornerRadius='6' BorderThickness='1' BorderBrush='{TemplateBinding BorderBrush}' Background='{TemplateBinding Background}' Padding='{TemplateBinding Padding}'><ContentPresenter VerticalAlignment='Center' HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}'/></Border><Border x:Name='hover' CornerRadius='6' Background='{TemplateBinding Foreground}' Opacity='0' IsHitTestVisible='False'/></Grid><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'>"+triggers+@"</Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='frame' Property='BorderBrush' Value='{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}'/><Setter TargetName='frame' Property='BorderThickness' Value='2'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='frame' Property='Opacity' Value='0.70'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='frame' Property='Opacity' Value='0.43'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>");
+            return (Style)XamlReader.Parse(@"<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'><Grid><Border x:Name='frame' CornerRadius='8' BorderThickness='1' BorderBrush='{TemplateBinding BorderBrush}' Background='{TemplateBinding Background}' Padding='{TemplateBinding Padding}'><ContentPresenter VerticalAlignment='Center' HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}'/></Border><Border x:Name='hover' CornerRadius='8' Background='{TemplateBinding Foreground}' Opacity='0' IsHitTestVisible='False'/></Grid><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'>"+triggers+@"</Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='frame' Property='BorderBrush' Value='{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}'/><Setter TargetName='frame' Property='BorderThickness' Value='2'/></Trigger><Trigger Property='IsPressed' Value='True'><Setter TargetName='frame' Property='Opacity' Value='0.70'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter TargetName='frame' Property='Opacity' Value='0.43'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>");
         }
 
         internal static Style ScrollStyle(bool light)

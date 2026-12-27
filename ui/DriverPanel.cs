@@ -79,25 +79,22 @@ namespace Wsm
         {
             DriverSearchHeader();
             var panel = new StackPanel();
-            panel.Children.Add(Txt(T("Обновление выбранных драйверов","Update selected drivers"),17,Fg,true));
             bool canChange = DriverCenter.Installed;
-            if (!canChange) panel.Children.Add(Txt(DriverCenter.HostRequirement(en),13,Accent,false));
-
-            if(driverSearchResult==null&&!driverSearchRunning&&driverCandidates==null)panel.Children.Add(Txt(T("Нажмите «Поиск», чтобы получить предложения обновления и совместимые пакеты.","Press Search to find update offers and compatible packages."),13,Muted,false));
             if (candidateError != null) panel.Children.Add(Txt(candidateError,13,Muted,false));
             var candidates=driverCandidates??new DriverCandidate[0];
             var external=EligibleBatchOffers();
-            if(candidates.Length>0||external.Length>0)
+            if(candidates.Length>0||external.Length>0){
+                panel.Children.Add(Txt(T("Выбор драйверов","Choose drivers"),17,Fg,true));
                 AddBatchSelector(panel,canChange&&!loadingCandidates&&!driverSearchRunning&&!vendorBusy&&!busy,candidates,external);
-            else if(driverCandidates!=null||driverSearchResult!=null)
-                panel.Children.Add(Txt(T("Подходящих пакетов для автоматического обновления не обнаружено.",
-                    "No eligible packages for automatic updating were found."),13,Muted,false));
+            }else if(driverCandidates!=null&&driverSearchResult==null)
+                panel.Children.Add(Txt(T("Нет подходящих локальных пакетов. Попробуйте «Поиск».",
+                    "No matching local packages. Try Search."),13,Muted,false));
             if(candidates.Length>0)
             {
                 var packageDetails=new StackPanel();AddCandidateSelector(packageDetails,canChange);
                 panel.Children.Add(new Expander{Header=Txt(T("Сведения об отдельном пакете Driver Store","Single Driver Store package details"),14,Fg,true),Content=packageDetails,Foreground=Fg,Margin=new Thickness(0,8,0,0)});
             }
-            body.Children.Add(Surface(panel));
+            if(panel.Children.Count>0)body.Children.Add(Surface(panel));
             ExternalDriverOffers(canChange);
             VendorPanel();
             DriverTools();
@@ -198,8 +195,8 @@ namespace Wsm
 
         private void AddBatchSelector(StackPanel panel,bool canChange,DriverCandidate[] candidates,UnifiedDriverOffer[] external)
         {
-            panel.Children.Add(Txt(T("Можно сравнить до 20 пакетов. Установка проверена только для перехода NetKVM 285 → 302 на VirtIO Net в Windows 11 сборки 26100. Внешние пакеты можно подготовить отдельно.",
-                "Compare up to 20 packages. Only NetKVM 285 → 302 on VirtIO Net, Windows 11 build 26100, has passed the VM install test. Stage external packages separately."),13,Muted,false));
+            panel.Children.Add(Txt(T("Установка доступна для VirtIO Net с NetKVM 285 → 302 в сборке Windows 26100. Остальные версии можно сравнить.",
+                "Installation supports VirtIO Net with NetKVM 285 → 302 on Windows build 26100. Other versions are for comparison."),13,Muted,false));
             var choices=ConfirmedDriverUpdates();
             var validated=candidates.Where(c=>DriverTicket.ValidatedBinding(c)).ToArray();
             if(validated.Length>0)choices=validated;
@@ -217,8 +214,8 @@ namespace Wsm
                 choose.HorizontalAlignment=HorizontalAlignment.Left;choose.Margin=new Thickness(0,8,0,4);
                 choose.IsEnabled=!loadingCandidates&&!driverSearchRunning&&!vendorBusy&&!busy;
                 panel.Children.Add(choose);
-                panel.Children.Add(Txt(T("Для сравнения приоритет у Windows Update, затем у локальных версий и предложений производителей. Подтверждение версии не гарантирует проверку установки.",
-                    "Comparison prioritizes Windows Update, local versions, then manufacturer offers. A confirmed version alone does not qualify for installation."),12,Muted,false));
+                choose.ToolTip=T("Сначала Windows Update, затем локальные версии и предложения производителей.",
+                    "Windows Update first, then local versions and manufacturer offers.");
                 if(suggested.Length>DriverBatch.Limit)panel.Children.Add(Txt(T("Будут отмечены первые 20 устройств.","The first 20 devices will be checked."),12,Muted,false));
             }
             if(choices.Length>0){
@@ -255,12 +252,14 @@ namespace Wsm
                     T(". Снимите эти отметки. Установить можно только проверенные на стенде версии.",". Uncheck these items. Only lab-tested versions can be installed."):"";
                 reason.Visibility=blocked>0?Visibility.Visible:Visibility.Collapsed;
                 start.IsEnabled=canChange&&selected>0&&selected<=DriverBatch.Limit&&selectedDevices.Count==selected&&blocked==0;
-                start.Opacity=start.IsEnabled?1:0.5;
             };
             panel.Children.Add(count);
             panel.Children.Add(reason);
-            panel.Children.Add(Txt(T("Для установки выберите только проверенные в VM пакеты. Winluma создаст резервную копию исходных драйверов. При сбое или перезагрузке очередь остановится.",
-                "Select only VM-tested packages for installation. Updates start with original drivers backed up. Failure or restart stops the queue."),12,Muted,false));
+            if(validated.Length>0){
+                panel.Children.Add(Txt(T("Перед установкой Winluma сохранит исходные драйверы. При ошибке или запросе перезагрузки очередь остановится.",
+                    "Winluma backs up the current drivers first. An error or restart request stops the queue."),13,Muted,false));
+                Primary(start);
+            }else start.Visibility=Visibility.Collapsed;
             panel.Children.Add(start);
             Action<object,string,string> addOption=(option,label,guid)=>{
                 var check=new CheckBox { IsChecked=BatchChecked(option), Content=Txt(label,13,Fg,false),

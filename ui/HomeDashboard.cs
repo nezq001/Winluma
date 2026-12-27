@@ -16,9 +16,10 @@ namespace Wsm
         private void ResetHomeAssessment(){CancelHomeAssessment();homeAssessmentTask=null;}
         private int homeStage;
         private Button HomeRetry(){
-            return Btn(T("Повторить проверку","Scan again"),delegate{
+            var retry=Btn(T("Повторить проверку","Scan again"),delegate{
                 cache.Remove(CacheKey());dates.Remove(CacheKey());ResetHomeAssessment();Render();
             },true);
+            Primary(retry);return retry;
         }
         private string CountText(int? count){return count.HasValue?count.Value.ToString():T("Недоступно","Unavailable");}
         private string SecurityText(int? status){
@@ -66,16 +67,16 @@ namespace Wsm
         private void ShowHomeState(Panel panel,HomeAssessment state){
             var heading=new DockPanel();
             var retry=HomeRetry();retry.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(retry,Dock.Right);heading.Children.Add(retry);
+            heading.Children.Add(SectionIcon(state.Incomplete||state.AttentionCount>0?"\uE946":"\uE73E",state.AttentionCount>0));
             var description=new StackPanel();
-            description.Children.Add(Txt(T("Результаты локальной проверки","Local scan results"),13,Accent,true));
-            if(!String.IsNullOrWhiteSpace(state.Windows))description.Children.Add(Txt(state.Windows,13,Muted,false));
+            description.Children.Add(Txt(T("Результаты локальной проверки","Local scan results"),12,Muted,true));
             string status=state.Incomplete?T("Проверка завершена частично","Some checks are unavailable"):
                 T("Локальная проверка завершена","Local scan complete");
             description.Children.Add(Txt(status,19,Fg,true));
             string attention=state.AttentionCount>0?T("Разделов с проблемами — ","Areas needing attention — ")+state.AttentionCount:
                 state.Incomplete?T("Недостаточно данных для полной оценки.","Insufficient data for a complete assessment."):
                 T("Срочных проблем по этим показателям нет.","No urgent issues in these checks.");
-            description.Children.Add(Txt(attention,14,Fg,false));
+            description.Children.Add(Txt(attention,13,Muted,false));
             heading.Children.Add(description);panel.Children.Add(Surface(heading));
 
             var grid=new System.Windows.Controls.Primitives.UniformGrid{Columns=2,Margin=new Thickness(0,0,-10,0)};
@@ -84,16 +85,16 @@ namespace Wsm
             string devices=T("Проблемных устройств — ","Devices with problems — ")+CountText(state.DevicesWithProblems)+
                 T(" · без драйвера — "," · missing drivers — ")+CountText(state.MissingDrivers);
             string driverStatus=driverSearchRunning?T("Идёт поиск…","Searching…"):
-                driverSearchResult==null?T("Нет результатов онлайн-поиска","No online search results"):
+                driverSearchResult==null?"":
                 InstallableDriverSummary()+
                 (driverSearchResult.Errors.Length>0?T(" · неполный поиск"," · partial search"):"");
-            HomeTile(grid,"drivers",devices+"\n"+driverStatus,T("Открыть драйверы","Review drivers"),state.DevicesWithProblems>0);
-            HomeTile(grid,"optimization",T("Профиль для сравнения · ","Compare profile · ")+PresetLabel(welcomeScenario),T("Выбрать профиль","Choose profile"),false);
-            HomeTile(grid,"tweaks",T("Проводник, интерфейс и конфиденциальность","Explorer, interface and privacy"),T("Настроить","Customize"),false);
+            HomeTile(grid,"drivers",devices+(driverStatus==""?"":"\n"+driverStatus),T("Открыть драйверы","Review drivers"),state.DevicesWithProblems>0);
+            HomeTile(grid,"optimization",T("Выбрать настройки под свои задачи","Choose settings for how you use your PC"),T("Выбрать профиль","Choose profile"),false);
+            HomeTile(grid,"tweaks",T("Проводник, оформление и приватность","Explorer, appearance and privacy"),T("Настроить","Customize"),false);
             HomeTile(grid,"startup",T("Записи автозагрузки — ","Startup entries — ")+CountText(state.StartupEntries),T("Управлять","Manage"),false);
             HomeTile(grid,"storage",(state.FreeGiB.HasValue?state.FreeGiB.Value.ToString("N1")+T(" ГиБ свободно"," GiB free"):CountText(null))+
-                T("\nТомов со свободным местом менее 10% — ","\nVolumes below 10% free — ")+CountText(state.LowSpaceVolumes),T("Проверить диски","Check storage"),state.LowSpaceVolumes>0);
-            HomeTile(grid,"apps",T("Можно удалить для текущей учётной записи — ","Removable for this account — ")+CountText(state.OptionalApps),T("Открыть список","Review apps"),false);
+                (state.LowSpaceVolumes>0?T("\nМенее 10% свободно на томах — ","\nVolumes below 10% free — ")+state.LowSpaceVolumes:""),T("Проверить диски","Check storage"),state.LowSpaceVolumes>0);
+            HomeTile(grid,"apps",T("Доступно для удаления — ","Available to remove — ")+CountText(state.OptionalApps),T("Открыть список","Review apps"),false);
             var more=new WrapPanel();
             more.Children.Add(Btn(T("Установить программы","Install software"),()=>Go("software"),false));
             more.Children.Add(Btn(T("История и восстановление","History and recovery"),()=>Go("recovery"),false));
@@ -111,9 +112,12 @@ namespace Wsm
             if((!state.AntivirusHealth.HasValue||!state.FirewallHealth.HasValue)&&!(state.AntivirusHealth>0||state.FirewallHealth>0))
                 HomeLink(review,"security",T("Уточнить состояние защиты","Check protection status"),T("Не все данные о защите доступны.","Some protection data is unavailable."));
             if(review.Children.Count==1)review.Children.Add(Txt(T("Нет подтверждённых рекомендаций.","No confirmed recommendations."),13,Muted,false));
-            review.Children.Add(Txt(SecuritySummary(state),13,Muted,false));
-            review.Children.Add(Txt(T("Обновления в локальном кэше — ","Updates in local cache — ")+CountText(state.CachedUpdates)+
+            var details=new StackPanel{Margin=new Thickness(18,6,0,0)};
+            if(!String.IsNullOrWhiteSpace(state.Windows))details.Children.Add(Txt(state.Windows,13,Muted,false));
+            details.Children.Add(Txt(SecuritySummary(state),13,Muted,false));
+            details.Children.Add(Txt(T("Обновления в локальном кэше — ","Updates in local cache — ")+CountText(state.CachedUpdates)+
                 T(" · события за сутки — "," · events in 24h — ")+CountText(state.RecentErrors)+(state.RecentErrors==100?"+":""),13,Muted,false));
+            review.Children.Add(new Expander{Header=T("Сведения о проверке","Scan details"),Content=details,Foreground=Muted,Margin=new Thickness(0,8,0,0)});
             panel.Children.Add(Surface(review));
         }
         private string SecuritySummary(HomeAssessment state){
@@ -127,15 +131,18 @@ namespace Wsm
         private void HomeTile(Panel grid,string page,string detail,string action,bool alert){
             var section=pages.First(p=>p.Id==page);
             var contents=new DockPanel();
-            var title=new StackPanel{Orientation=Orientation.Horizontal};
-            var glyph=Txt(section.Glyph,16,Accent,false);glyph.FontFamily=new System.Windows.Media.FontFamily("Segoe MDL2 Assets");
-            glyph.Margin=new Thickness(0,0,9,0);title.Children.Add(glyph);
-            title.Children.Add(Txt(Label(section),16,Fg,true));DockPanel.SetDock(title,Dock.Top);contents.Children.Add(title);
-            var open=HomeAction(page,action);open.HorizontalAlignment=HorizontalAlignment.Left;open.Margin=new Thickness(0,8,0,0);
-            DockPanel.SetDock(open,Dock.Bottom);contents.Children.Add(open);
-            var info=Txt(detail,13,alert?Fg:Muted,false);info.Margin=new Thickness(0,6,0,0);contents.Children.Add(info);
-            var card=Surface(contents);card.Margin=new Thickness(0,0,10,10);if(alert)card.BorderBrush=C("#E4AC67","#975219");
-            grid.Children.Add(card);
+            var arrow=Glyph("\uE76C",Muted,13);arrow.Margin=new Thickness(10,0,0,0);
+            DockPanel.SetDock(arrow,Dock.Right);contents.Children.Add(arrow);
+            contents.Children.Add(SectionIcon(section.Glyph,alert));
+            var copy=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+            copy.Children.Add(Txt(Label(section),16,Fg,true));
+            var info=Txt(detail,13,alert?Fg:Muted,false);info.Margin=new Thickness(0,4,0,0);copy.Children.Add(info);
+            contents.Children.Add(copy);
+            var open=HomeAction(page,action);open.Content=contents;open.ToolTip=action;
+            open.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            open.Margin=new Thickness(0,0,10,10);open.Padding=Pad(15,14);open.MinHeight=90;
+            System.Windows.Automation.AutomationProperties.SetHelpText(open,detail);
+            grid.Children.Add(open);
         }
         private void HomeLink(Panel parent,string page,string action,string detail){
             var row=new DockPanel{Margin=new Thickness(0,8,0,0)};
