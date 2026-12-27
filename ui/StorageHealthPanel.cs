@@ -50,8 +50,8 @@ namespace Wsm
                 }, false);
                 tools.Children.Add(toggle);
             }
-            card.Children.Add(Txt(T("Сведения поставщика Windows Storage Management. Доступность показателей зависит от оборудования и драйверов.",
-                "Windows Storage Management provider data. Availability depends on the hardware and drivers."), 13, Muted, false));
+            card.Children.Add(Txt(T("Проверьте износ и ошибки. Набор показателей зависит от диска и драйвера.",
+                "Check for wear and errors. Available readings vary by drive and driver."), 13, Muted, false));
 
             if (storageHealthRead != null)
             {

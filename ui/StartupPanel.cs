@@ -18,14 +18,14 @@ namespace Wsm
             StartStartupTaskRead();
         }
         private void RenderStartupPanel(){
-            Heading(T("Автозагрузка","Startup"),T("Управление регистрациями запуска программ при входе текущего пользователя.","Manage program registrations for the current user's sign-in."));
+            Heading(T("Автозагрузка","Startup"),T("Выберите, какие программы будут открываться при входе в Windows.","Choose which apps start when you sign in to Windows."));
             var intro=new StackPanel();
             var start=Btn(T("Ускорить загрузку Windows","Review startup performance"),ReviewSignIn,true);
-            start.HorizontalAlignment=HorizontalAlignment.Left;
+            Primary(start);start.HorizontalAlignment=HorizontalAlignment.Left;
             start.IsEnabled=startupFolderRead==null && startupTaskRead==null && !startupFolderChanging;
             intro.Children.Add(start);
-            intro.Children.Add(Txt(T("Проверим папку автозагрузки, задачи и записи Run. Выберите, что не нужно при входе. Без подтверждения ничего не отключается.",
-                "Review the Startup folder, scheduled tasks and Run entries. Choose what you do not need at sign-in. Nothing is disabled without confirmation."),13,Muted,false));
+            intro.Children.Add(Txt(T("Проверим папку автозагрузки, задачи и записи Run. Отключение нужно подтвердить.",
+                "Check the Startup folder, scheduled tasks and Run entries. You confirm what to disable."),13,Muted,false));
             var links=new WrapPanel{Margin=new Thickness(0,8,0,0)};
             if(reviewingStartup)intro.Children.Add(links);
             body.Children.Add(Surface(intro));

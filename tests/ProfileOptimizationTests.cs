@@ -55,11 +55,6 @@ internal static class ProfileOptimizationTests
         try {
             string values;
             Check(ProfileEngine.CurrentSummary("extensions",true,out values)=="Windows default"&&values.EndsWith("→  0"),"Windows default is not an inferred switch state");
-            using(var explorer=Registry.CurrentUser.CreateSubKey(ProfileEngine.TestPrefix+@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced")){
-                explorer.SetValue("HideFileExt",1);
-                Check(ProfileEngine.CurrentSummary("extensions",false,out values)=="Скрыты"&&values=="1  →  0","inverted extension setting has readable current state and exact details");
-                explorer.DeleteValue("HideFileExt");
-            }
             Check(ProfileEngine.CurrentSummary("sticky-keys-shortcut-off",true,out values)=="Shortcut on"&&values.EndsWith("Shortcut off")&&fake.Writes.Count==0,"summarizing a shortcut never changes it");
             foreach(var preset in new[]{"Gaming","Work","Developer","Balanced"})ProfileEngine.ValidateSelection(ProfileEngine.Preset(preset));
             Check(ProfileEngine.Preset("Gaming").Contains("game-mode")&&ProfileEngine.Preset("Gaming").Contains("power-performance"),"Gaming preset includes Game Mode and existing plan");
@@ -111,6 +106,7 @@ internal static class ProfileOptimizationTests
             File.WriteAllText(legacy,"{\"CreatedUtc\":\"fixture\",\"Version\":1,\"State\":\"applied\",\"Changes\":[{\"Id\":\"extensions\",\"Before\":1,\"Restored\":false}]}");
             ProfileEngine.Undo(true);
             Check(Raw(explorer,"HideFileExt")==1,"restore legacy v1 registry transaction");
+            Check(ProfileEngine.CurrentSummary("extensions",false,out values)=="Скрыты"&&values=="1  →  0","inverted extension setting has readable current state and exact details");
 
             using(var policy=Registry.CurrentUser.CreateSubKey(ProfileEngine.TestPrefix+@"SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo"))policy.SetValue("DisabledByGroupPolicy",1,RegistryValueKind.DWord);
             Reject<InvalidOperationException>(()=>ProfileEngine.Preview(new[]{"advertising"},true),"managed preference cannot be overridden");

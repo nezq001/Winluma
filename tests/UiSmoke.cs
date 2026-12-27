@@ -207,7 +207,7 @@ namespace Wsm.Tests
                     new UnifiedDriverOffer{Title="Active candidate",Source="Driver Store",Status="update",Device=older.Name,Instance=older.Instance,Candidate=older},
                     wua,competingWua,directVendor,unavailableWua,
                     new UnifiedDriverOffer{Title="Portal offer",Source="Realtek",Status="portal",Device=portal.Name,Instance=portal.Instance,Vendor=portal},
-                    new UnifiedDriverOffer{Title="Missing fixture",Detail="PnP 28",Source="Windows",Status="missing",Device="Unknown device",Instance="TEST-MISSING"}
+                    new UnifiedDriverOffer{Title="Missing fixture",Detail="PnP 28",Source="Windows",Status="missing",Device="Unknown device",Instance="TEST-MISSING",CatalogModel=@"USB\VID_1234&PID_5678"}
                 }
             };
             typeof(Shell).GetField("driverSearchResult",Private).SetValue(window,fixture);
@@ -225,6 +225,9 @@ namespace Wsm.Tests
             Assert(Descendants<TextBlock>(panel).Any(t=>t.Text.Contains("1.2")&&t.Text.Contains("oem9.inf")),"Missing current driver version and INF.");
             Assert(Descendants<TextBlock>(panel).Any(t=>t.Text.Contains(english?"Website verification required":"Требуется подтверждение на сайте")),"Portal status is not distinct.");
             Assert(Descendants<Button>(panel).Any(b=>Equals(b.Content,english?"Stage package":"Подготовить пакет")),"Missing WUA preparation action.");
+            Assert(Descendants<Button>(panel).Single(b=>Equals(b.Content,english?"Find by hardware ID":"Найти по Hardware ID")).IsEnabled,"Missing model lookup on an eligible driver problem.");
+            var scope=Descendants<Expander>(panel).Single(x=>Equals(x.Header,english?"What we check":"Что входит в поиск"));
+            Assert(!scope.IsExpanded&&((TextBlock)scope.Content).Text.Contains("NVIDIA App")&&((TextBlock)scope.Content).Text.Contains("AMD Software"),"Driver source details should be available on demand.");
             Assert(Descendants<Button>(panel).Any(b=>Equals(b.Content,english?"Device Manager":"Диспетчер устройств")),"Missing driver recovery route.");
             var externalChecks=Descendants<CheckBox>(panel).Where(c=>c.Tag is UnifiedDriverOffer).ToArray();
             Assert(externalChecks.Length==3&&externalChecks.Any(c=>ReferenceEquals(c.Tag,directVendor))&&!externalChecks.Any(c=>ReferenceEquals(c.Tag,unavailableWua)),"Batch must expose WUA and direct vendor offers, excluding unavailable or portal-only packages.");
@@ -319,6 +322,12 @@ namespace Wsm.Tests
             Assert(Field<HashSet<string>>("chosen").SetEquals(ProfileEngine.Preset("Gaming")),"Gaming preset selection is incomplete.");
             Assert(Descendants<Button>(panel).Any(b=>Equals(b.Content,english?"Gaming and display diagnostics":"Диагностика игр и дисплеев")),"Gaming diagnostics action missing.");
             Assert(Descendants<CheckBox>(panel).Any(c=>Equals(c.Tag,"game-mode")),"Game Mode setting missing.");
+            Assert(Descendants<Expander>(panel).Any(e=>!e.IsExpanded&&
+                Descendants<Button>(e).Any(b=>Equals(b.Content,english?"Gaming and display diagnostics":"Диагностика игр и дисплеев"))),
+                "Secondary Windows links should be grouped outside the main selection.");
+            var currentStates=Descendants<Expander>(panel).Where(e=>e.Header is TextBlock&&((TextBlock)e.Header).Text.StartsWith(english?"Current — ":"Сейчас — ")).ToArray();
+            Assert(currentStates.Length>0&&currentStates.All(e=>!e.IsExpanded&&((TextBlock)e.Content).Text.Contains("→")),
+                "Current setting summaries must retain exact details on demand.");
             var power=Descendants<CheckBox>(panel).Where(c=>c.Tag is string&&((string)c.Tag).StartsWith("power-")).ToArray();
             Assert(power.Length==3,"Three power plan choices missing.");
             var available=power.Where(c=>c.IsEnabled).ToArray();
@@ -1609,6 +1618,9 @@ namespace Wsm.Tests
                 Assert(results.Any(t=>t=="Local scan results"||t=="Результаты локальной проверки")&&results.Any(t=>t.Contains("Devices with problems")||t.Contains("Проблемных устройств"))&&results.Any(t=>t.Contains("Startup entries")||t.Contains("Записи автозагрузки"))&&results.Any(t=>t.Contains("10%")||t.Contains("local cache")||t.Contains("локальном кэше")),"Local dashboard results or count labels missing.");
                 var protection=new HomeAssessment{Windows="Test",DevicesWithProblems=0,MissingDrivers=0,StartupEntries=0,FreeGiB=25,
                     LowSpaceVolumes=0,CachedUpdates=0,OptionalApps=0,RecentErrors=0,AntivirusHealth=0,FirewallHealth=0};
+                Assert(Descendants<Button>(Field<StackPanel>("body")).Count(b=>b.Content is DockPanel&&
+                    !String.IsNullOrEmpty(System.Windows.Automation.AutomationProperties.GetHelpText(b)))>=6,
+                    "Home destinations must be accessible full-card buttons.");
                 Assert(!protection.Incomplete && protection.AttentionCount==0,"Healthy provider state misclassified.");
                 protection.FirewallHealth=1;
                 Assert(protection.Incomplete,"Unmonitored firewall looks healthy.");

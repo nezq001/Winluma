@@ -86,7 +86,7 @@ namespace Wsm
         private async void RenderServiceManagementPanel()
         {
             serviceDependencyInventory=null;
-            Heading(T("Службы Windows","Windows services"),T("Инвентаризация служб, изменение типа запуска, запуск и остановка отдельных дополнительных служб.","Inventory services and manage startup modes and runtime state for selected optional services."));
+            Heading(T("Службы Windows","Windows services"),T("Проверьте, зачем нужна служба и как она запускается.","See what a service does and how it starts."));
             var tools=new WrapPanel();
             body.Children.Add(tools);
             tools.Children.Add(Btn(T("Обновить список","Refresh list"),Render,true));
@@ -96,8 +96,8 @@ namespace Wsm
             },false));
             bool elevated=ServiceManager.Administrator;
             body.Children.Add(Surface(Txt(
-                elevated?T("Доступ администратора. Winluma сохраняет исходный тип запуска или состояние перед изменением. Запуск и остановка доступны, когда проверены зависимости и возможность восстановления.",
-                           "Administrator access. Winluma saves the original startup mode or runtime state before changing it. Start and stop are available when dependencies and recovery conditions have been checked."):
+                elevated?T("Перед изменением Winluma сохранит исходное состояние. Запуск и остановка требуют проверки зависимостей и отката.",
+                           "Winluma saves the original state first. Starting or stopping a service requires dependency and recovery checks."):
                          T("Доступ только для чтения. Для изменений запустите установленную копию Winluma от имени администратора.",
                            "Read-only access. To make changes, launch the installed Winluma as administrator."),
                 13,Muted,false)));
@@ -212,11 +212,13 @@ namespace Wsm
             if(impact!=null)panel.Children.Add(Txt(T("Последствия отключения: ","Effect of disabling: ")+impact,13,Muted,false));
             panel.Children.Add(Txt(T("Рекомендация: ","Recommendation: ")+ServiceRecommendation(entry.Name),13,Fg,true));
             if(config!=null){
-                panel.Children.Add(Txt(T("Учетная запись: ","Account: ")+config.Account,13,Muted,false));
-                panel.Children.Add(Txt(T("Путь: ","Path: ")+config.BinaryPath,13,Muted,false));
-                AddExecutableTrustButton(panel,config.BinaryPath,ExecutableTargetKind.ServiceCommand);
-                panel.Children.Add(Txt(T("Зависимости: ","Dependencies: ")+ServiceListText(config.Dependencies),13,Muted,false));
-                panel.Children.Add(Txt(T("Зависимые службы: ","Dependent services: ")+ServiceListText(entry.Dependents),13,Muted,false));
+                var technical=new StackPanel{Margin=new Thickness(20,5,0,8)};
+                technical.Children.Add(Txt(T("Учетная запись: ","Account: ")+config.Account,13,Muted,false));
+                technical.Children.Add(Txt(T("Путь: ","Path: ")+config.BinaryPath,13,Muted,false));
+                AddExecutableTrustButton(technical,config.BinaryPath,ExecutableTargetKind.ServiceCommand);
+                technical.Children.Add(Txt(T("Зависимости: ","Dependencies: ")+ServiceListText(config.Dependencies),13,Muted,false));
+                technical.Children.Add(Txt(T("Зависимые службы: ","Dependent services: ")+ServiceListText(entry.Dependents),13,Muted,false));
+                panel.Children.Add(new Expander{Header=T("Запуск и зависимости","Launch details and dependencies"),Content=technical,Foreground=Fg,Margin=new Thickness(0,8,0,8)});
             }
             AddServiceDependencyDetails(panel,entry);
             AddServiceTriggerDetails(panel,entry);

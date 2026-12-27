@@ -11,7 +11,7 @@ namespace Wsm
     public partial class Shell
     {
         private void RenderAppManagementPanel(){
-            Heading(T("Приложения Windows","Windows apps"),T("Дополнительные приложения Microsoft для текущего пользователя.","Optional Microsoft apps for the current user."));
+            Heading(T("Приложения Windows","Windows apps"),T("Выберите ненужные приложения Microsoft для своей учётной записи.","Review optional Microsoft apps on your account."));
             var tools=new WrapPanel();body.Children.Add(tools);
             tools.Children.Add(Btn(T("Обновить список","Refresh list"),Render,true));
             tools.Children.Add(Btn(T("Все установленные приложения","All installed apps"),delegate{
@@ -19,8 +19,8 @@ namespace Wsm
             },false));
             tools.Children.Add(Btn(T("Параметры приложений Windows","Windows app settings"),()=>
                 Process.Start(new ProcessStartInfo("ms-settings:appsfeatures"){UseShellExecute=true}),false));
-            body.Children.Add(Txt(T("Удаление доступно только для проверенных приложений. Решение принимает Windows. Данные могут быть потеряны. Отмены нет.",
-                "Only verified apps can be removed, subject to Windows policy. Local data may be lost. No undo is available."),13,Muted,false));
+            body.Children.Add(Txt(T("Сохраните данные перед удалением. Отменить удаление через Winluma нельзя.",
+                "Save your data first. Winluma cannot undo removal."),13,Muted,false));
             var results=new StackPanel();body.Children.Add(results);
             results.Children.Add(Txt(T("Чтение пакетов Windows…","Reading Windows packages…"),14,Muted,false));
             LoadOptionalApps(revision,results,en);
