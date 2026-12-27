@@ -1,6 +1,8 @@
 # Winluma releases
 
 - [Current public downloads](https://github.com/nezq001/Winluma/releases/latest)
+- [1.2.2 release notes and limitations](../releases/1.2.2.md)
+- [1.2.1 release notes](../releases/1.2.1.md)
 - [Transition to 1.2.0](../releases/1.2.0.md)
 - [Previous 1.1.0 release](../releases/1.1.0.md)
 - [Signing and validation](../RELEASE.md)

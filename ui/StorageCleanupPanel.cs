@@ -252,31 +252,36 @@ namespace Wsm
 
             var card = new StackPanel();
             card.Children.Add(Txt(T("Очистка с резервной копией", "Cleanup with backup"), 18, Fg, true));
-            card.Children.Add(Txt(T(
-                "Выберите категории и минимальный возраст файлов текущего пользователя. Программы могут создать эти файлы снова. Предел проверки: 2 000 файлов, 20 000 элементов, 1 ГиБ; файлы крупнее 128 МиБ пропускаются.",
-                "Choose categories and a minimum age for the current user's files. Applications may recreate these files. Scan limits are 2,000 candidates, 20,000 entries and 1 GiB overall; files larger than 128 MiB are skipped."), 13, Muted, false));
-            card.Children.Add(Txt(T(@"Для эскизов проверяются только файлы thumbcache_*.db непосредственно в %LOCALAPPDATA%\Microsoft\Windows\Explorer. Заблокированные файлы пропускаются, Проводник продолжает работу.",
-                @"Thumbnail cleanup checks only thumbcache_*.db files directly in %LOCALAPPDATA%\Microsoft\Windows\Explorer. Locked files are skipped and Explorer keeps running."), 13, Muted, false));
             var backup = Txt(T("Папка резервных копий: ", "Backup folder: ") +
                 (cleanupDestination == null ? StorageCleanup.BackupDirectory : cleanupDestination.BackupDirectory), 12, Muted, false);
             backup.Margin = new Thickness(0, 8, 0, 4);
             card.Children.Add(backup);
             RenderCleanupDestinationControls(card);
             if (!StorageCleanup.CanMutate) card.Children.Add(Txt(T("Для очистки и восстановления перезапустите Winluma с обычными пользовательскими правами.", "To clean or restore files, restart Winluma with standard user privileges."), 13, Accent, true));
-            card.Children.Add(Txt(T("Копии занимают место на диске. Объём удалённых файлов не равен гарантированному приросту свободного места.",
+            card.Children.Add(Txt(T("Перед удалением Winluma проверит место и сохранит копию каждого файла.",
+                "Winluma checks free space and backs up each file before removal."), 13, Muted, false));
+            var limits=new StackPanel{Margin=new Thickness(20,6,0,8)};
+            limits.Children.Add(Txt(T(
+                "Выберите категории и минимальный возраст файлов текущего пользователя. Программы могут создать эти файлы снова. Предел проверки: 2 000 файлов, 20 000 элементов и 1 ГиБ. Файлы крупнее 128 МиБ пропускаются.",
+                "Choose categories and a minimum age for the current user's files. Applications may recreate these files. Scan limits are 2,000 candidates, 20,000 entries and 1 GiB overall. Files larger than 128 MiB are skipped."), 13, Muted, false));
+            limits.Children.Add(Txt(T(@"Для эскизов проверяются только файлы thumbcache_*.db непосредственно в %LOCALAPPDATA%\Microsoft\Windows\Explorer. Заблокированные файлы пропускаются, Проводник продолжает работу.",
+                @"Thumbnail cleanup checks only thumbcache_*.db files directly in %LOCALAPPDATA%\Microsoft\Windows\Explorer. Locked files are skipped and Explorer keeps running."), 13, Muted, false));
+            limits.Children.Add(Txt(T("Копии занимают место на диске. Объём удалённых файлов не равен гарантированному приросту свободного места.",
                 "Backups occupy disk space. Removed file size does not guarantee an increase in available disk space."), 13, Muted, false));
-            if (cleanupDestination == null) card.Children.Add(Txt(T("Файл останется на месте, если сжатая копия с журналом не позволит сэкономить место.",
+            if (cleanupDestination == null) limits.Children.Add(Txt(T("Файл останется на месте, если сжатая копия с журналом не позволит сэкономить место.",
                 "A file is retained if the compressed copy and journal would not save space."), 13, Muted, false));
-            else card.Children.Add(Txt(T("Освобождаемое место на исходном томе и место, занятое копиями на другом томе, учитываются отдельно.",
+            else limits.Children.Add(Txt(T("Освобождаемое место на исходном томе и место, занятое копиями на другом томе, учитываются отдельно.",
                 "Space released on the source volume and space occupied by backups on the other volume are accounted for separately."), 13, Muted, false));
-            card.Children.Add(Txt(T("Перед созданием каждой копии проверяется свободное место на томе резервных копий. При недостатке места или невозможности его проверить файл пропускается.",
+            limits.Children.Add(Txt(T("Перед созданием каждой копии проверяется свободное место на томе резервных копий. При недостатке места или невозможности его проверить файл пропускается.",
                 "Available space on the backup volume is checked before creating each backup. Files are skipped when space is insufficient or cannot be verified."), 13, Muted, false));
+            card.Children.Add(new Expander{Header=T("Какие файлы пропускаются и сколько места займут копии","Scan limits and backup space"),Foreground=Muted,Content=limits,Margin=new Thickness(0,5,0,8)});
             RenderCleanupScanCategories(card);
             RenderCleanupMinimumAge(card);
             RenderCleanupExclusions(card);
             var tools = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             card.Children.Add(tools);
             var scan = Btn(T("Сканировать файлы", "Scan files"), StartCleanupScan, true);
+            Primary(scan);
             scan.IsEnabled = cleanupScan == null && !CleanupArchiveWorkRunning() && cleanupDestinationRead == null &&
                 !cleanupDestinationUnavailable && CleanupExclusionsAvailable() && cleanupScanCategories.Count > 0 && CleanupMinimumAgeChoices.Contains(cleanupMinimumAgeDays);
             tools.Children.Add(scan);

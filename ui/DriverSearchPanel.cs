@@ -11,6 +11,11 @@ namespace Wsm
     {
         private UnifiedDriverResult driverSearchResult;
         private bool driverSearchRunning;
+        private System.Threading.CancellationTokenSource driverScanCancel;
+        private int driverScanStage;
+        private void CancelDriverSearch(){
+            if(driverScanCancel!=null)driverScanCancel.Cancel();
+        }
         private string driverSearchError;
         private DateTime driverSearchTime;
         private int driverSearchRevision;
@@ -20,6 +25,7 @@ namespace Wsm
 
         private void ResetDriverSearch()
         {
+            CancelDriverSearch();
             driverSearchRevision++;
             driverSearchResult=null;
             driverSearchError=null;
@@ -40,10 +46,19 @@ namespace Wsm
             driverSearchRunning=true;driverSearchError=null;driverSearchResult=null;
             vendorOffer=null;vendorNote=null;DiscardVendorInspection();
             bool english=en;
+            var cancel=new System.Threading.CancellationTokenSource();
+            driverScanCancel=cancel;
+            driverScanStage=0;
+            var stage=new Progress<int>(value=>{
+                if(closed||driverScanCancel!=cancel||token!=driverSearchRevision||cancel.IsCancellationRequested)return;
+                driverScanStage=value;
+                RefreshDriverPanel();
+            });
             RefreshDriverPanel();
             try
             {
-                var result=await Task.Run(()=>UnifiedDriverScan.Scan(english));
+                var result=await Task.Run(()=>UnifiedDriverScan.Scan(english,cancel.Token,stage));
+                cancel.Token.ThrowIfCancellationRequested();
                 if(token!=driverSearchRevision||closed)return;
                 driverSearchResult=result;
                 driverCandidates=result.Local??new DriverCandidate[0];
@@ -51,8 +66,15 @@ namespace Wsm
                 vendorInstance=null;
                 driverSearchTime=DateTime.Now;
             }
+            catch(OperationCanceledException){
+                if(token==driverSearchRevision)driverSearchError=T("Поиск отменён. Пакеты не добавлялись.","Search cancelled. No packages were staged.");
+            }
             catch(Exception error){if(token==driverSearchRevision)driverSearchError=error.GetBaseException().Message;}
-            finally {driverSearchRunning=false;RefreshDriverPanel();}
+            finally {
+                driverSearchRunning=false;driverScanCancel=null;cancel.Dispose();
+                RefreshDriverPanel();
+                if(!closed&&!busy&&current=="home"&&String.IsNullOrWhiteSpace(search.Text))Render();
+            }
         }
 
         private DriverCandidate[] ConfirmedDriverUpdates()
@@ -62,11 +84,21 @@ namespace Wsm
                 .Select(g=>g.OrderByDescending(c=>Version.Parse(c.Version)).ThenBy(c=>c.Rank).ThenBy(DriverTicket.Key,StringComparer.Ordinal).First())
                 .OrderBy(c=>c.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(c=>c.Instance,StringComparer.OrdinalIgnoreCase).ToArray();
         }
+        private string InstallableDriverSummary()
+        {
+            if(!DriverCenter.Installed)return T("Режим просмотра • для установки нужен Setup","Review only • Setup is required for installation");
+            if(loadingCandidates)return T("Проверка локальных пакетов…","Checking local packages…");
+            if(candidateError!=null)return T("Доступность установки неизвестна","Installation eligibility unknown");
+            int count=(driverCandidates??new DriverCandidate[0]).Where(c=>DriverTicket.ValidatedBinding(c))
+                .Select(c=>c.Instance).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            return T("Устройств с проверенной установкой — ","Devices eligible for installation — ")+count;
+        }
+
         private string DriverStatus(string status)
         {
             switch(status)
             {
-                case "update": return T("Обновление подтверждено","Confirmed update");
+                case "update": return T("Более новая локальная версия","Newer local version");
                 case "alternate": return T("Совместимая альтернатива","Compatible alternative");
                 case "missing": return T("Драйвер отсутствует","Missing driver");
                 case "problem": return T("Требуется диагностика","Device problem");
@@ -96,18 +128,38 @@ namespace Wsm
         private void DriverSearchHeader()
         {
             var head=new StackPanel();
-            var lead=Txt(T("Найдите драйверы для этого компьютера","Find drivers for this computer"),22,Fg,true);
-            head.Children.Add(lead);
-            var detail=Txt(T("Driver Store, Windows Update и официальные источники производителей. Поиск не устанавливает и не добавляет пакеты.",
-                "Driver Store, Windows Update and official manufacturer sources. Search does not stage or install packages."),13,Muted,false);
-            detail.Margin=new Thickness(0,6,0,12);head.Children.Add(detail);
+            var row=new DockPanel{Margin=new Thickness(0,4,0,4)};
             var scan=Btn(driverSearchRunning?T("Идёт поиск…","Searching…"):T("Поиск","Search"),SearchDrivers,true);
-            scan.IsEnabled=!driverSearchRunning&&!vendorBusy&&!loadingCandidates;scan.Width=200;scan.MinHeight=45;scan.FontSize=16;
-            scan.HorizontalAlignment=HorizontalAlignment.Left;
-            head.Children.Add(scan);
+            Primary(scan);scan.Width=164;scan.MinHeight=46;scan.FontSize=16;
+            scan.IsEnabled=!driverSearchRunning&&!vendorBusy&&!loadingCandidates;
+            scan.Margin=new Thickness(16,0,0,0);scan.VerticalAlignment=VerticalAlignment.Center;
+            DockPanel.SetDock(scan,Dock.Right);row.Children.Add(scan);
+            row.Children.Add(SectionIcon("\uE950",false));
+            var intro=new StackPanel();
+            intro.Children.Add(Txt(T("Проверить драйверы","Check for driver updates"),20,Fg,true));
+            intro.Children.Add(Txt(T("Поиск покажет доступные версии и устройства без драйвера. Установка запускается отдельно.",
+                "Find available versions and missing drivers. Installation is a separate step."),13,Muted,false));
+            row.Children.Add(intro);head.Children.Add(row);
+            var actions=new WrapPanel{Margin=new Thickness(0,12,0,0)};
+            var local=Btn(T("Поиск без интернета","Search offline"),ScanDriverStore,false);
+            local.IsEnabled=scan.IsEnabled;actions.Children.Add(local);
+            var info=Txt(T("Источники — Windows Update, производители и локальное хранилище. Обновления видеокарт NVIDIA и AMD исключены. Используйте NVIDIA App или AMD Software для Radeon. Поиск без интернета обновляет только локальные варианты.",
+                "Sources include Windows Update, manufacturers and the local Driver Store. Use NVIDIA App or AMD Software for Radeon graphics updates. Offline search refreshes local packages only."),13,Muted,false);
+            info.MaxWidth=440;info.Margin=new Thickness(20,5,4,8);
+            actions.Children.Add(new Expander{Header=T("Что входит в поиск","What we check"),Content=info,Foreground=Fg,Margin=new Thickness(8,6,0,0)});
+            head.Children.Add(actions);
+            head.Children.Add(Txt(T("Каталог Microsoft получает только ID модели устройства.","Microsoft Update Catalog receives the device model ID only."),12,Muted,false));
+            if(!DriverCenter.Installed)head.Children.Add(Txt(T("Для установки и отката драйверов нужен Setup.","Use Setup to install or roll back drivers."),13,Muted,false));
+            if(loadingCandidates)head.Children.Add(Txt(T("Проверяем локальное хранилище драйверов…","Checking the local Driver Store…"),13,Muted,false));
             if(driverSearchRunning){
-                head.Children.Add(Txt(T("Проверяем установленные устройства и доступные источники. Это может занять несколько минут.",
-                    "Checking installed devices and available sources. This may take several minutes."),13,Muted,false));
+                bool stopping=driverScanCancel!=null&&driverScanCancel.IsCancellationRequested;
+                string step=driverScanStage==0?T("Устройства, Driver Store, Windows Update и производители","Devices, Driver Store, Windows Update and manufacturers"):
+                    driverScanStage==1?T("Проверка источников и каталога Microsoft","Checking sources and Microsoft Update Catalog"):
+                    T("Сопоставление версий и проверка оригиналов для отката","Matching versions and verifying originals for rollback");
+                head.Children.Add(Txt(stopping?T("Отмена запрошена. Ждём завершения текущих запросов.","Cancellation requested. Waiting for pending requests."):step,13,Muted,false));
+                var stop=Btn(T("Отменить поиск","Cancel search"),delegate{CancelDriverSearch();RefreshDriverPanel();},false);
+                stop.IsEnabled=!stopping&&driverScanCancel!=null;stop.HorizontalAlignment=HorizontalAlignment.Left;
+                head.Children.Add(stop);
                 head.Children.Add(new ProgressBar{Height=3,IsIndeterminate=true,Foreground=Accent,Margin=new Thickness(0,7,0,0)});
             }
             if(driverSearchError!=null)head.Children.Add(Txt(driverSearchError,13,Muted,false));
@@ -121,18 +173,19 @@ namespace Wsm
                 int issues=offers.Where(o=>o.Status=="missing"||o.Status=="problem").Select(o=>o.Instance??o.Title).Distinct(StringComparer.OrdinalIgnoreCase).Count();
                 var counters=new System.Windows.Controls.Primitives.UniformGrid{Rows=1,Columns=5,Margin=new Thickness(0,9,0,8)};
                 counters.Children.Add(DriverCounter(driverSearchResult.DeviceCount,T("Устройств","Devices")));
-                counters.Children.Add(DriverCounter(updates,T("Проверенных обновлений","Confirmed updates")));
+                counters.Children.Add(DriverCounter(updates,T("Новых локальных версий","Newer local versions")));
                 counters.Children.Add(DriverCounter(wua,T("Windows Update","Windows Update")));
                 counters.Children.Add(DriverCounter(vendor,T("От производителей","Manufacturer offers")));
                 counters.Children.Add(DriverCounter(issues,T("Проблемные устройства","Device problems")));
                 head.Children.Add(counters);
+                head.Children.Add(Txt(InstallableDriverSummary(),14,Fg,true));
                 head.Children.Add(Txt(T("Проверено: ","Checked: ")+driverSearchTime.ToString("g"),12,Muted,false));
                 foreach(string error in driverSearchResult.Errors??new string[0]){
                     var message=Txt(error,13,Muted,false);message.Margin=new Thickness(0,5,0,0);head.Children.Add(message);
                 }
-                if(updates==0){
-                    string localStatus=T("Проверенных локальных обновлений пока нет.","No confirmed local updates yet.");
-                    if(EligibleBatchOffers().Length>0)localStatus+=" "+T("Доступные внешние предложения можно отметить для загрузки и проверки в общей очереди.","Available external offers can be selected for download and verification in the combined queue.");
+                if(updates==0&&available.Length>0){
+                    string localStatus=T("Локальных обновлений нет.","No local updates found.");
+                    if(EligibleBatchOffers().Length>0)localStatus+=" "+T("Внешние пакеты можно проверить отдельно.","External packages can be reviewed separately.");
                     head.Children.Add(Txt(localStatus,13,Muted,false));
                 }
                 if(available.Length==0&&pending==0&&issues==0)
@@ -174,10 +227,9 @@ namespace Wsm
         private void AddDriverOffer(Panel panel,UnifiedDriverOffer offer,bool canChange)
         {
             var item=new StackPanel();
-            var caption=Txt((offer.Source??"Windows")+"  •  "+DriverStatus(offer.Status),12,
-                offer.Status=="missing"||offer.Status=="problem"?Fg:Accent,true);
-            caption.Margin=new Thickness(0,5,0,3);item.Children.Add(caption);
-            item.Children.Add(Txt(String.IsNullOrWhiteSpace(offer.Device)?offer.Title:offer.Device,15,Fg,true));
+            var name=String.IsNullOrWhiteSpace(offer.Device)?offer.Title:offer.Device;
+            var summary=Txt(name+"  •  "+(offer.Source??"Windows")+"  •  "+DriverStatus(offer.Status),13,Fg,true);
+            if(!String.IsNullOrWhiteSpace(offer.Instance))item.Children.Add(Txt(offer.Instance,12,Muted,false));
             if(!String.IsNullOrWhiteSpace(offer.Device)&&!String.IsNullOrWhiteSpace(offer.Title)&&offer.Device!=offer.Title)
                 item.Children.Add(Txt(offer.Title,13,Fg,false));
             if(!String.IsNullOrWhiteSpace(offer.CurrentVersion)||!String.IsNullOrWhiteSpace(offer.CurrentInf))
@@ -187,8 +239,8 @@ namespace Wsm
                 var note=Txt(offer.Detail,13,Muted,false);note.Margin=new Thickness(0,4,0,5);item.Children.Add(note);
             }
             if(CanSelectBatchOffer(offer))
-                item.Children.Add(Txt(T("Пакет доступен в общей очереди обновления. При необходимости можно подготовить его отдельно.",
-                    "This package is available in the combined update queue. You can also prepare it separately."),12,Muted,false));
+                item.Children.Add(Txt(T("Установка не проверена. Подготовка пакета не создаёт запись для отката.",
+                    "Installation unverified. Staging creates no rollback record."),12,Muted,false));
             var actions=new WrapPanel();
             if(!String.IsNullOrEmpty(offer.WuaKey)&&offer.Status=="wua"){
                 string key=offer.WuaKey;
@@ -204,6 +256,12 @@ namespace Wsm
                     T("Скачать и проверить","Download and verify"),()=>OpenUnifiedVendor(device),true));
             }
             if(offer.Status=="missing"||offer.Status=="problem"||(offer.Source=="Windows Update"&&String.IsNullOrEmpty(offer.WuaKey))){
+                if(!String.IsNullOrEmpty(offer.CatalogModel)){
+                    string model=offer.CatalogModel;
+                    item.Children.Add(Txt(T("Модель для поиска в каталоге Microsoft — ","Search Microsoft Update Catalog for ")+model,12,Muted,false));
+                    actions.Children.Add(Btn(T("Найти по Hardware ID","Find by hardware ID"),()=>System.Diagnostics.Process.Start(
+                        new System.Diagnostics.ProcessStartInfo(VendorDrivers.MicrosoftCatalog+"Search.aspx?q="+Uri.EscapeDataString(model)){UseShellExecute=true}),false));
+                }
                 if(offer.Status=="missing"||offer.Status=="problem")
                     actions.Children.Add(Btn(T("Диспетчер устройств","Device Manager"),()=>System.Diagnostics.Process.Start(
                         new System.Diagnostics.ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory,"mmc.exe"),"\""+System.IO.Path.Combine(Environment.SystemDirectory,"devmgmt.msc")+"\""){UseShellExecute=false}),false));
@@ -211,15 +269,16 @@ namespace Wsm
                     new System.Diagnostics.ProcessStartInfo("ms-settings:windowsupdate-optionalupdates"){UseShellExecute=true}),false));
             }
             item.Children.Add(actions);
-            panel.Children.Add(new Border{Child=item,BorderBrush=Line,BorderThickness=new Thickness(0,1,0,0),Padding=new Thickness(0,8,0,5),Margin=new Thickness(0,8,0,0)});
+            panel.Children.Add(new Expander{Header=summary,Content=item,Foreground=Fg,Margin=new Thickness(0,5,0,3),
+                IsExpanded=offer.Status=="missing"||offer.Status=="problem"||offer.Status=="vendor"});
         }
 
         private async void StageWuaDriver(UnifiedDriverOffer offer)
         {
             string title=T("Подготовить предложение Windows Update","Stage Windows Update offer");
             if(!Confirm(title,offer.Title+"\n"+offer.Detail+"\n\n"+
-                T("Windows повторно проверит предложение и добавит подписанный пакет в Driver Store. Для установки на устройство потребуется отдельное подтверждение.",
-                  "Windows will recheck the offer and stage the signed package in Driver Store. Installing it on a device requires separate confirmation.")))return;
+                T("Windows повторно проверит предложение и добавит подписанный пакет в Driver Store. Пакет останется в хранилище. Запись для отката не создаётся.",
+                  "Windows will recheck the offer and stage the signed package in Driver Store. It stays in the store. Staging creates no rollback record.")))return;
             bool english=en;
             busy=true;IsEnabled=false;progress.Visibility=Visibility.Visible;
             string report;
@@ -232,7 +291,7 @@ namespace Wsm
                         var refreshed=await Task.Run(()=>DriverNative.List().OrderBy(c=>c.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(c=>c.Rank).ToArray());
                         driverCandidates=refreshed;
                         batchSelection.IntersectWith(refreshed.Select(DriverTicket.Key));
-                        report+="\n\n"+T("Список Driver Store обновлён. Выберите проверенный пакет перед установкой.","Driver Store refreshed. Select an eligible package before installation.");
+                        report+="\n\n"+T("Список Driver Store обновлён. Проверьте статус установки.","Driver Store refreshed. Check installation eligibility.");
                     }catch(Exception error){report+="\n"+T("Не удалось обновить Driver Store: ","Could not refresh Driver Store: ")+error.GetBaseException().Message;}
                 }
             }catch(Exception error){report=error.GetBaseException().Message;}
@@ -246,11 +305,14 @@ namespace Wsm
             tools.Children.Add(Txt(T("Дополнительная диагностика, сохранение драйверов и управление скрытыми предложениями Windows Update.",
                 "Additional diagnostics, driver backup and management of hidden Windows Update offers."),13,Muted,false));
             var bar=new WrapPanel{Margin=new Thickness(0,8,0,0)};tools.Children.Add(bar);
-            var local=Btn(T("Обновить только Driver Store","Refresh Driver Store only"),ScanDriverStore,false);
-            local.IsEnabled=!driverSearchRunning&&!loadingCandidates&&!vendorBusy;bar.Children.Add(local);
             string title=T("Инвентаризация и история","Inventory and history");
             bar.Children.Add(Btn(title,()=>{bool english=en;RunRead("driver-details",title,()=>SystemEngine.Read("drivers",english));},false));
             AddSettingsLink(bar);
+            string logTitle=T("Журнал подготовки INF","INF publication history");
+            bar.Children.Add(Btn(logTitle,()=>ReportDialog(logTitle,
+                T("Последние 32 операции. Время UTC. Наличие пакета в Driver Store не означает, что устройство его использует.",
+                  "Last 32 operations in UTC. A staged package may not be active on any device.")+
+                Environment.NewLine+Environment.NewLine+RegistryDriverJournal.PublicationReport(en)),false));
             LoadDriverTools(bar,revision);
             var expander=new Expander{Header=Txt(T("Инструменты и диагностика","Tools and diagnostics"),16,Fg,true),Content=tools,IsExpanded=driverToolsExpanded,Foreground=Fg};
             expander.Expanded+=delegate{driverToolsExpanded=true;};expander.Collapsed+=delegate{driverToolsExpanded=false;};

@@ -29,7 +29,8 @@ namespace Wsm
             if(path.Length>=260) throw new PathTooLongException();
             return path;
         }
-        internal static void Extract(string cab,string root)
+        internal static void Extract(string cab,string root){ExtractBounded(cab,root,false);}
+        internal static void ExtractBounded(string cab,string root,bool displayCatalog)
         {
             var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             long total=0;
@@ -42,7 +43,7 @@ namespace Wsm
                     var item=(CabinetFile)Marshal.PtrToStructure(first,typeof(CabinetFile));
                     string path=Destination(root,Marshal.PtrToStringUni(item.Name));
                     total+=item.Size;
-                    if(!seen.Add(path) || seen.Count>4096 || total>1024L*1024*1024) throw new InvalidDataException("CAB exceeds package limits.");
+                    if(!seen.Add(path) || seen.Count>4096 || total>(displayCatalog?4L:1L)*1024*1024*1024) throw new InvalidDataException("CAB exceeds package limits.");
                     Directory.CreateDirectory(Path.GetDirectoryName(path));
                     char[] target=(path+"\0").ToCharArray();
                     Marshal.Copy(target,0,IntPtr.Add(first,(int)Marshal.OffsetOf(typeof(CabinetFile),"Target")),target.Length);

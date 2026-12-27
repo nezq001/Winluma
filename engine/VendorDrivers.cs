@@ -24,6 +24,10 @@ namespace Wsm
 
     public static class VendorDrivers
     {
+        internal const int NetKvmBytes=20602880;
+        internal const string NetKvmHash="2e1347cc075ef1509394593e1b48b5e011dfe4dd4b1dede782f66eac6801c129";
+        private const string NetKvmPage="https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.302-1/";
+        internal const string NetKvmIso=NetKvmPage+"virtio-win-0.1.302.iso";
         private const string IntelPage="https://www.intel.com/content/www/us/en/download/727998/intel-network-adapter-driver-for-microsoft-windows-11.html";
         private const string IntelZip="https://downloadmirror.intel.com/931390/Wired_driver_31.3_x64.zip";
         private const string IntelHash="3621b7dce617cb57b1e243bccf1defa5cacc8c9f1b8857c9ca1e71591eabe8bd64259cdadfdfe6041b7eca10c8324657a86592c4f758bb5d0af8c114bee24cd4";
@@ -49,7 +53,10 @@ namespace Wsm
             var audio=hardwareIds.Any(x=>Regex.IsMatch(x??"",@"\A(?:HDAUDIO|INTELAUDIO)\\FUNC_01&VEN_10EC&DEV_[0-9A-F]{4}(?:&|\z)",RegexOptions.IgnoreCase));
             string ven=pci==null?null:pci.Groups[1].Value.ToUpperInvariant();
             var d=new VendorDevice{Name=name,Instance=instance,Class=cls,HardwareIds=hardwareIds,CompatibleIds=compatibleIds??new string[0]};
-            if(ven=="10DE" && Eq(cls,"Display")){
+            if(ven=="1AF4" && VendorSignature.DeviceAllowed("VirtIO",cls,instance,hardwareIds,compatibleIds)){
+                d.Vendor="VirtIO";d.Page=NetKvmPage;d.Download=NetKvmIso;
+                d.Sha256=NetKvmHash;d.PackageVersion="100.103.104.30200";
+            } else if(ven=="10DE" && Eq(cls,"Display")){
                 d.Vendor="NVIDIA";d.Page="https://www.nvidia.com/en-us/drivers/";
                 if(NvidiaModels.Any(m=>Eq(name,"NVIDIA GeForce "+m))) d.Page=NvidiaPage;
             } else if(ven=="1002" && Eq(cls,"Display")){
@@ -95,17 +102,21 @@ namespace Wsm
             d.Page=page;d.Download=download;d.Sha512=sha512;d.PackageVersion=version;
         }
 
+        internal static bool Searchable(VendorDevice d){
+            return d!=null && !DriverTicket.UsesVendorApp(d.Class,d.Instance,d.Vendor);
+        }
         public static VendorDevice[] Devices(){
             var result=new List<VendorDevice>();
             using(var search=new ManagementObjectSearcher(@"root\cimv2","SELECT Name,DeviceID,PNPClass,HardwareID,CompatibleID FROM Win32_PnPEntity WHERE Present=True"))
             using(var rows=search.Get()) foreach(ManagementObject row in rows) using(row){
                 var d=Match(row["Name"] as string,row["DeviceID"] as string,row["PNPClass"] as string,row["HardwareID"] as string[],row["CompatibleID"] as string[]);
-                if(d!=null)result.Add(d);
+                if(Searchable(d))result.Add(d);
             }
             return result.OrderBy(d=>d.Vendor).ThenBy(d=>d.Name).ToArray();
         }
          internal static bool Official(Uri uri,string vendor){
             if(uri==null||uri.Scheme!="https"||!uri.IsDefaultPort||!String.IsNullOrEmpty(uri.UserInfo))return false;
+            if(vendor=="VirtIO")return uri.AbsoluteUri==NetKvmIso;
             string[] hosts=vendor=="NVIDIA"?new[]{"www.nvidia.com","us.download.nvidia.com","international.download.nvidia.com","download.nvidia.com"}:
                 vendor=="AMD"?new[]{"www.amd.com","drivers.amd.com"}:vendor=="Intel"?new[]{"www.intel.com","downloadmirror.intel.com"}:
                 vendor=="Realtek"?new[]{"www.realtek.com","download.realtek.com"}:new string[0];
@@ -115,7 +126,7 @@ namespace Wsm
             var uri=new Uri(address);
             for(int i=0;i<5;i++){
                 Guid catalogId;
-                bool catalog=d.Vendor=="Realtek" && Guid.TryParse(d.CatalogSource,out catalogId) && Eq(uri.AbsoluteUri,d.Download) &&
+                bool catalog=CatalogKey(d)!=null && Guid.TryParse(d.CatalogSource,out catalogId) && Eq(uri.AbsoluteUri,d.Download) &&
                     IsCatalogCab(uri) && Regex.IsMatch(d.Sha256??"",@"\A[0-9A-Fa-f]{64}\z");
                 if(!Official(uri,d.Vendor)&&!catalog)throw new InvalidDataException("Untrusted vendor URL.");
                 var q=(HttpWebRequest)WebRequest.Create(uri);q.AllowAutoRedirect=false;q.UserAgent="Winluma/"+ReleaseEngine.Version;q.Timeout=limit<=4*1024*1024?10000:30000;q.ReadWriteTimeout=q.Timeout;
@@ -185,11 +196,16 @@ namespace Wsm
             var version=Regex.Match(filename,@"(?:^|edition-)([0-9]+(?:\.[0-9]+)+)-",RegexOptions.IgnoreCase);
             if(version.Success)d.PackageVersion=version.Groups[1].Value;
         }
-        private const string MicrosoftCatalog="https://www.catalog.update.microsoft.com/";
+        // Only model IDs reported by PnP, never the instance path or a USB serial number.
+        internal static string CatalogModel(string[] ids){
+            return (ids??new string[0]).FirstOrDefault(id=>Regex.IsMatch(id??"",
+                @"\A(?:PCI\\VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}(?:&SUBSYS_[0-9A-F]{8})?(?:&REV_[0-9A-F]{2})?|USB\\VID_[0-9A-F]{4}&PID_[0-9A-F]{4}(?:&REV_[0-9A-F]{4})?(?:&MI_[0-9A-F]{2})?|(?:HD|INTEL)AUDIO\\FUNC_01&VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}(?:&SUBSYS_[0-9A-F]{8})?(?:&REV_[0-9A-F]{4})?)\z",RegexOptions.IgnoreCase));
+        }
+        internal const string MicrosoftCatalog="https://www.catalog.update.microsoft.com/";
         internal static bool IsCatalogCab(Uri uri){
             return uri!=null && uri.Scheme=="https" && uri.IsDefaultPort && String.IsNullOrEmpty(uri.UserInfo) &&
                 Eq(uri.Host,"catalog.s.download.windowsupdate.com") && String.IsNullOrEmpty(uri.Query) && String.IsNullOrEmpty(uri.Fragment) &&
-                Regex.IsMatch(uri.AbsolutePath,@"\A/d/msdownload/update/driver/drvs/[0-9]{4}/[0-9]{2}/[a-f0-9-]+_[a-f0-9]{40}\.cab\z",RegexOptions.IgnoreCase);
+                Regex.IsMatch(uri.AbsolutePath,@"\A/[cd]/msdownload/update/driver/drvs/[0-9]{4}/[0-9]{2}/[a-f0-9-]+_[a-f0-9]{40}\.cab\z",RegexOptions.IgnoreCase);
         }
         private static string CatalogRequest(string relative,string post=null){
             // The public Search, Details and Download dialog pages used by the browser.
@@ -214,11 +230,19 @@ namespace Wsm
                 }
             }
         }
-        private static string CatalogKey(VendorDevice d){
-            if(d.Vendor!="Realtek"||(!Eq(d.Class,"Net")&&!Eq(d.Class,"Media")))return null;
-            // Hardware product identifiers only, never per-machine instance or serial strings.
-            return d.HardwareIds.FirstOrDefault(x=>Regex.IsMatch(x??"",
-                @"\A(?:PCI\\VEN_10EC&DEV_[0-9A-F]{4}&SUBSYS_[0-9A-F]{8}&REV_[0-9A-F]{2}|USB\\VID_0BDA&PID_[0-9A-F]{4}&REV_[0-9A-F]{4}|(?:HDAUDIO|INTELAUDIO)\\FUNC_01&VEN_10EC&DEV_[0-9A-F]{4}&SUBSYS_[0-9A-F]{8}&REV_[0-9A-F]{4})\z",RegexOptions.IgnoreCase));
+        // Only device-reported product IDs. Never send an instance path or synthesize a shorter ID.
+        internal static string CatalogKey(VendorDevice d){
+            if(!VendorPackage.SupportsExtraction(d)||(!Eq(d.Class,"Net")&&!Eq(d.Class,"Media")&&!Eq(d.Class,"Display")))return null;
+            var ids=d.HardwareIds.Where(id=>VendorSignature.HardwareVendorMatches(d.Vendor,id)).ToArray();
+            if(d.Vendor=="Realtek")
+                return ids.FirstOrDefault(id=>Regex.IsMatch(id,
+                    @"\A(?:PCI\\VEN_10EC&DEV_[0-9A-F]{4}&SUBSYS_[0-9A-F]{8}(?:&REV_[0-9A-F]{2})?|USB\\VID_0BDA&PID_[0-9A-F]{4}(?:&REV_[0-9A-F]{4})?(?:&MI_[0-9A-F]{2})?|(?:HDAUDIO|INTELAUDIO)\\FUNC_01&VEN_10EC&DEV_[0-9A-F]{4}&SUBSYS_[0-9A-F]{8}(?:&REV_[0-9A-F]{4})?)\z",RegexOptions.IgnoreCase));
+            if(d.Vendor!="NVIDIA"&&d.Vendor!="AMD"&&d.Vendor!="Intel")return null;
+            var pci=ids.Where(id=>Regex.IsMatch(id,@"\APCI\\VEN_[0-9A-F]{4}&DEV_[0-9A-F]{4}(?:&SUBSYS_[0-9A-F]{8})?(?:&REV_[0-9A-F]{2})?\z",RegexOptions.IgnoreCase)).ToArray();
+            // Catalog display INF lists commonly use the bare PCI ID for NVIDIA,
+            // subsystem for Intel and subsystem plus revision for AMD.
+            string suffix=d.Vendor=="NVIDIA"?@"&DEV_[0-9A-F]{4}\z":d.Vendor=="Intel"?@"&SUBSYS_[0-9A-F]{8}\z":@"&SUBSYS_[0-9A-F]{8}&REV_[0-9A-F]{2}\z";
+            return pci.FirstOrDefault(id=>Regex.IsMatch(id,suffix,RegexOptions.IgnoreCase))??pci.FirstOrDefault();
         }
         private static string CatalogText(string html,string id,string tag="span"){
             var value=Regex.Match(html,"<"+tag+"\\b[^>]*\\bid=[\"']"+Regex.Escape(id)+"[\"'][^>]*>(.*?)</"+tag+">",RegexOptions.IgnoreCase|RegexOptions.Singleline);
@@ -228,8 +252,8 @@ namespace Wsm
             string key=CatalogKey(d);
             if(key==null||!Regex.IsMatch(html,@"\bid=[""']ScopedViewHandler_labelArchitecture_Separator[""'][^>]*>Architecture:</span>\s*AMD64\s*</div>",RegexOptions.IgnoreCase))return null;
             string provider=CatalogText(html,"ScopedViewHandler_driverProvider");
-            if(!Eq(provider,"Realtek")&&!Eq(provider,"Realtek Semiconductor Corp.")&&!Eq(provider,"Realtek Semiconductor Corp"))return null;
-            if(!Eq(CatalogText(html,"ScopedViewHandler_driverClass"),Eq(d.Class,"Net")?"Networking":"Sound"))return null;
+            if(!VendorSignature.ProviderAllowed(d.Vendor,provider))return null;
+            if(!Eq(CatalogText(html,"ScopedViewHandler_driverClass"),Eq(d.Class,"Net")?"Networking":Eq(d.Class,"Display")?"Video":"Sound"))return null;
             string products=CatalogText(html,"productsDiv","div");
             if(products==null||build<22000)return null;
             var matches=Regex.Matches(products,@"Windows 11 Client(?:, version ([0-9]{2}H[12]) and later)?, (?:Upgrade & )?Servicing Drivers",RegexOptions.IgnoreCase);
@@ -246,6 +270,10 @@ namespace Wsm
             string version=CatalogText(html,"ScopedViewHandler_version");
             Version parsed;
             return Version.TryParse(version,out parsed)?version:null;
+        }
+        internal static bool CatalogVersionMatches(string advertised,string inf){
+            Version a,b;
+            return Version.TryParse(advertised,out a)&&Version.TryParse(inf,out b)&&a.Equals(b);
         }
         internal static bool CatalogPayload(string html,out string url,out string sha256){
             url=null;sha256=null;
@@ -266,22 +294,23 @@ namespace Wsm
             string key=CatalogKey(d);
             if(key==null)return;
             string html=CatalogRequest("Search.aspx?q="+Uri.EscapeDataString(key));
+            string title=d.Vendor=="AMD"?@"(?:Advanced Micro Devices(?:, Inc\.)?|AMD)":Regex.Escape(d.Vendor);
             var rows=Regex.Matches(html,@"goToDetails\(""([0-9a-f-]+)""\);[^>]*>(.*?)</a>",RegexOptions.IgnoreCase|RegexOptions.Singleline)
-                .Cast<Match>().Where(m=>Regex.IsMatch(m.Groups[2].Value.Trim(),@"\ARealtek(?:\s|$)",RegexOptions.IgnoreCase))
-                .Take(3);
+                .Cast<Match>().Where(m=>Regex.IsMatch(m.Groups[2].Value.Trim(),@"\A"+title+@"(?:\s|$)",RegexOptions.IgnoreCase))
+                .Take(5);
             foreach(var row in rows){
                 Guid guid;
                 if(!Guid.TryParse(row.Groups[1].Value,out guid))continue;
                 string id=guid.ToString("D");
                 long size;
-                if(!Int64.TryParse(CatalogText(html,id+"_originalSize"),out size)||size<=0||size>1024L*1024*1024)continue;
+                if(!Int64.TryParse(CatalogText(html,id+"_originalSize"),out size)||size<=0||size>(Eq(d.Class,"Display")?2L:1L)*1024*1024*1024)continue;
                 string page="ScopedViewInline.aspx?updateid="+id;
                 string version=CatalogVersion(d,CatalogRequest(page),build);
                 if(version==null)continue;
                 string payload="[{\"size\":"+size.ToString(System.Globalization.CultureInfo.InvariantCulture)+",\"languages\":\"\",\"uidInfo\":\""+id+"\",\"updateID\":\""+id+"\"}]";
                 string url,hash;
                 if(!CatalogPayload(CatalogRequest("DownloadDialog.aspx","updateIDs="+Uri.EscapeDataString(payload)),out url,out hash))continue;
-                d.Page=MicrosoftCatalog+page;d.Download=url;d.Sha256=hash;d.PackageVersion=version;d.CatalogBytes=size;d.CatalogSource=id;
+                d.Portal=null;d.Page=MicrosoftCatalog+page;d.Download=url;d.Sha256=hash;d.PackageVersion=version;d.CatalogBytes=size;d.CatalogSource=id;
                 d.PortalMessage="Microsoft Update Catalog candidate. Exact driver version and signed INF will be verified before selection.";
                 d.SearchError=null;return;
             }
@@ -290,7 +319,7 @@ namespace Wsm
             if(devices==null)throw new ArgumentNullException("devices");
             // Recreate approved source mappings from device data; do not reuse arbitrary URLs from callers.
             var offers=devices.Where(d=>d!=null).Select(d=>Match(d.Name,d.Instance,d.Class,d.HardwareIds,d.CompatibleIds))
-                .Where(d=>d!=null).ToArray();
+                .Where(Searchable).ToArray();
             var groups=offers.Where(d=>d.Download==null && SearchablePage(d)).GroupBy(d=>d.Page,StringComparer.Ordinal).ToArray();
             System.Threading.Tasks.Parallel.ForEach(groups,new ParallelOptions{MaxDegreeOfParallelism=3},group=>{
                 try{
@@ -307,7 +336,7 @@ namespace Wsm
             if(enableCatalog){
                 int build;
                 if(Int32.TryParse(Convert.ToString(Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion","CurrentBuildNumber","0")),out build)&&build>=22000){
-                    Parallel.ForEach(offers.Where(d=>d.Download==null&&CatalogKey(d)!=null).Take(2),new ParallelOptions{MaxDegreeOfParallelism=2},d=>{
+                    Parallel.ForEach(offers.Where(d=>d.Download==null&&CatalogKey(d)!=null).Take(4),new ParallelOptions{MaxDegreeOfParallelism=2},d=>{
                         try{FindCatalogOffer(d,build);}
                         catch(Exception error){d.CatalogError=error.GetBaseException().Message;}
                     });
@@ -315,11 +344,11 @@ namespace Wsm
             }
             return offers;
         }
-        public static VendorDevice Search(VendorDevice choice){
+        public static VendorDevice Search(VendorDevice choice,bool enableCatalog=false){
             if(choice==null)throw new ArgumentNullException("choice");
             var d=Devices().SingleOrDefault(x=>Eq(x.Instance,choice.Instance));
             if(d==null)throw new InvalidOperationException("Device changed.");
-            return SearchAll(new[]{d},choice.CatalogSource!=null).Single();
+            return SearchAll(new[]{d},enableCatalog||choice.CatalogSource!=null).Single();
         }
         private static string Hash(string file,HashAlgorithm algorithm){
             using(algorithm)using(var stream=File.OpenRead(file))return BitConverter.ToString(algorithm.ComputeHash(stream)).Replace("-","");
@@ -331,8 +360,9 @@ namespace Wsm
             var d=Search(choice);
             if(d.SearchError!=null)throw new IOException(d.SearchError);
             if(d.Download==null || !Eq(d.Download,choice.Download) || !Eq(d.Sha512,choice.Sha512) || !Eq(d.Sha256,choice.Sha256) ||
-                !Eq(d.CatalogSource,choice.CatalogSource)||d.CatalogBytes!=choice.CatalogBytes)
+                !Eq(d.CatalogSource,choice.CatalogSource)||!Eq(d.PackageVersion,choice.PackageVersion)||d.CatalogBytes!=choice.CatalogBytes)
                 throw new InvalidOperationException("Offer changed. Repeat search.");
+            if(d.Download==NetKvmIso)return DownloadNetKvm(d,en);
             string extension=Path.GetExtension(new Uri(d.Download).AbsolutePath);
             if(!Eq(extension,".zip")&&!Eq(extension,".exe")&&!(Eq(extension,".cab")&&d.CatalogSource!=null))throw new InvalidDataException("Unsupported payload.");
             string folder=Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WindowsSetupManager","VendorDownloads",Guid.NewGuid().ToString("N"))).FullName;
@@ -340,16 +370,67 @@ namespace Wsm
             string temporary=Path.Combine(folder,"driver.partial");
             VendorInspection result=null;
             try{
-                using(var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))Transfer(d,d.Download,stream,3L*1024*1024*1024);
+                using(var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))Transfer(d,d.Download,stream,d.CatalogSource==null?3L*1024*1024*1024:d.CatalogBytes);
                 if(d.CatalogSource!=null&&new FileInfo(temporary).Length!=d.CatalogBytes)throw new InvalidDataException("Catalog size mismatch.");
                 if(d.Sha512!=null && !Eq(Hash(temporary,SHA512.Create()),d.Sha512))throw new InvalidDataException("Vendor SHA512 mismatch.");
                 if(d.Sha256!=null && !Eq(Hash(temporary,SHA256.Create()),d.Sha256))throw new InvalidDataException("Vendor SHA256 mismatch.");
                 result=InspectPayload(d,temporary,extension,en,false);
+                if(d.CatalogSource!=null){
+                    string key=CatalogKey(d);
+                    result.Candidates=result.Candidates.Where(c=>Eq(c.HardwareId,key)&&CatalogVersionMatches(d.PackageVersion,c.Version)).ToArray();
+                    if(result.Candidates.Length==0)throw new InvalidDataException(en?"Signed INF does not match the Catalog ID and version.":"Подписанный INF не совпадает с ID и версией из каталога.");
+                    result.Report=(en?"Verified Microsoft Update Catalog INF files: ":"Проверенные INF Microsoft Update Catalog: ")+result.Candidates.Length;
+                }
                 string digest=Hash(temporary,SHA256.Create());
                 File.Move(temporary,file);
                 result.Report+=Environment.NewLine+file+Environment.NewLine+"SHA256: "+digest;
                 return result;
             }catch{if(result!=null)result.Dispose();File.Delete(temporary);throw;}
+        }
+        // The nine NetKVM/w11/amd64 files occupy one contiguous range in this
+        // specific Fedora image. Do not parse or mount arbitrary ISO images.
+        internal static void VerifyNetKvm(byte[] bytes){
+            if(bytes==null||bytes.Length!=NetKvmBytes)throw new InvalidDataException("Unexpected NetKVM size.");
+            using(var sha=SHA256.Create())
+                if(!Eq(BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-",""),NetKvmHash))
+                    throw new InvalidDataException("NetKVM SHA256 mismatch.");
+        }
+        private static VendorInspection DownloadNetKvm(VendorDevice d,bool en){
+            var request=(HttpWebRequest)WebRequest.Create(NetKvmIso);
+            request.AllowAutoRedirect=false;
+            request.UserAgent="Winluma/"+ReleaseEngine.Version;
+            request.Timeout=request.ReadWriteTimeout=30000;
+            request.AddRange(467884032,488486911);
+            var bytes=new byte[NetKvmBytes];
+            using(var response=(HttpWebResponse)request.GetResponse()){
+                if(response.StatusCode!=HttpStatusCode.PartialContent||response.ContentLength!=NetKvmBytes||
+                    response.Headers["Content-Range"]!="bytes 467884032-488486911/877373440")
+                    throw new InvalidDataException(en?"The server did not return the requested NetKVM range.":"Сервер не вернул нужную часть образа NetKVM.");
+                using(var input=response.GetResponseStream()){
+                    int offset=0;
+                    while(offset<bytes.Length){
+                        int n=input.Read(bytes,offset,bytes.Length-offset);
+                        if(n==0)throw new EndOfStreamException();
+                        offset+=n;
+                    }
+                }
+            }
+            VerifyNetKvm(bytes);
+            string folder=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"WSM-netkvm-"+Guid.NewGuid().ToString("N"))).FullName;
+            try{
+                using(var file=new FileStream(Path.Combine(folder,"Readme.md"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,0,6283);
+                using(var file=new FileStream(Path.Combine(folder,"netkvm.cat"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,8192,12489);
+                using(var file=new FileStream(Path.Combine(folder,"netkvm.inf"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,22528,18828);
+                using(var file=new FileStream(Path.Combine(folder,"netkvm.pdb"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,43008,1970176);
+                using(var file=new FileStream(Path.Combine(folder,"netkvm.sys"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,2013184,198296);
+                using(var file=new FileStream(Path.Combine(folder,"netkvmco.exe"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,2211840,1055840);
+                using(var file=new FileStream(Path.Combine(folder,"netkvmco.pdb"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,3268608,13111296);
+                using(var file=new FileStream(Path.Combine(folder,"netkvmp.exe"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,16379904,203416);
+                using(var file=new FileStream(Path.Combine(folder,"netkvmp.pdb"),FileMode.CreateNew,FileAccess.Write,FileShare.None))file.Write(bytes,16584704,4018176);
+                var result=VendorPackage.InspectFolder(d,folder,en);
+                result.Report="NetKVM 0.1.302 • SHA-256: "+NetKvmHash+Environment.NewLine+result.Report;
+                return result;
+            }finally{VendorPackage.CleanupWorkspace(folder);}
         }
         public static string Inspect(VendorDevice d,string file,bool en){
             using(var result=InspectDetailed(d,file,en))return result.Report;

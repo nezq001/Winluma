@@ -56,10 +56,16 @@ namespace Wsm
                         if(volume.AvailableBytes<volume.FreeBytes)row.Children.Add(Txt(T("Свободно на томе ","Free on volume ")+CleanupSize(volume.FreeBytes.Value)+
                             "  ·  "+T("место для текущего пользователя ограничено квотой","available space for the current user is limited"),12,Muted,false));
                     }else row.Children.Add(Txt(T("Размер недоступен","Size unavailable")+(String.IsNullOrEmpty(volume.Error)?"":" · "+volume.Error),13,Muted,false));
-                    AddReadOnlyFileSystemCheck(row,volume);
-                    AddVolumeTrimCheck(row,volume);
-                    AddVolumeExtentCheck(row,volume);
-                    AddVolumeDirtyCheck(row,volume);
+                    var checks=new StackPanel();
+                    AddReadOnlyFileSystemCheck(checks,volume);
+                    AddVolumeTrimCheck(checks,volume);
+                    AddVolumeExtentCheck(checks,volume);
+                    AddVolumeDirtyCheck(checks,volume);
+                    if(checks.Children.Count>0){
+                        var diagnostics=new Expander{Header=T("Диагностика диска","Drive diagnostics"),Foreground=Fg,Content=checks,Margin=new Thickness(0,8,0,2)};
+                        AutomationProperties.SetName(diagnostics,T("Диагностика тома ","Diagnostics for ")+volume.Name);
+                        row.Children.Add(diagnostics);
+                    }
                     rows.Children.Add(new Border{Child=row,Width=296,Background=Bg,BorderBrush=Line,BorderThickness=new Thickness(1),
                         CornerRadius=new CornerRadius(6),Padding=new Thickness(10),Margin=new Thickness(0,6,8,4)});
                 }

@@ -69,6 +69,24 @@ internal static class VendorSourcesTests
         var arc=Device("Intel(R) Arc(TM) A380 Graphics","Display",@"PCI\VEN_8086&DEV_56A5");
         Check(arc.Download.EndsWith(".exe")&&arc.Sha512.Length==128,"Missing official graphics package.");
         Check(VendorDrivers.SearchAll(new[]{wifi,wired,arc}).Length==3,"Pinned sources did not resolve offline.");
+        const string netKvm=@"PCI\VEN_1AF4&DEV_1041&SUBSYS_11001AF4&REV_01";
+        var virtio=Device("Ethernet","Net",netKvm);
+        Check(virtio!=null&&virtio.Vendor=="VirtIO"&&virtio.Download==VendorDrivers.NetKvmIso&&virtio.Sha256==VendorDrivers.NetKvmHash&&VendorPackage.SupportsExtraction(virtio),"Missing local NetKVM import.");
+        Check(VendorDrivers.Official(new Uri(virtio.Download),"VirtIO")&&
+            !VendorDrivers.Official(new Uri(virtio.Download+"?redirect=1"),"VirtIO")&&
+            !VendorDrivers.Official(new Uri(virtio.Download.Replace("https:","http:")),"VirtIO")&&
+            !VendorDrivers.Official(new Uri(virtio.Download.Replace("0.1.302","0.1.303")),"VirtIO"),"Incorrect ISO origin policy.");
+        virtio.Download="https://invalid.example/other.iso";virtio.Sha256="";
+        var approved=VendorDrivers.SearchAll(new[]{virtio})[0];
+        Check(approved.Download==VendorDrivers.NetKvmIso&&approved.Sha256==VendorDrivers.NetKvmHash,"Search reused untrusted metadata.");
+        Check(Device("NetKVM","Display",netKvm)==null&&Device("NetKVM","Net",netKvm.Replace("REV_01","REV_02"))==null&&
+            Device("NetKVM","Net",netKvm.Replace("11001AF4","11001AFF"))==null&&
+            !VendorSignature.ProviderAllowed("VirtIO","Red Hat, Inc. other"),"Unapproved NetKVM device or provider.");
+        foreach(int size in new[]{VendorDrivers.NetKvmBytes-1,VendorDrivers.NetKvmBytes}){
+            try{VendorDrivers.VerifyNetKvm(new byte[size]);}
+            catch(InvalidDataException){continue;}
+            throw new Exception("Accepted a truncated or modified ISO range.");
+        }
         var usb=Device("Realtek USB GbE Family Controller","Net",@"USB\VID_0BDA&PID_8153");
         Check(usb!=null&&usb.Page.Contains("cate_id=585"),"Missing USB network portal.");
         Check(Device("Realtek USB camera","Camera",@"USB\VID_0BDA&PID_8153")==null,"Camera incorrectly recognized as a networking device.");
@@ -84,6 +102,10 @@ internal static class VendorSourcesTests
         Check(!VendorDrivers.ReadRealtekOffer(realtek,portal.Replace("(NetAdapterCx)","(NetAdapterCx) (Power Saving)")),"Alternate power package incorrectly accepted.");
         Check(!VendorDrivers.ReadRealtekOffer(realtek,portal.Replace("/Download/ToDownload","https://not.vendor.example/Download/ToDownload")),"External portal incorrectly accepted.");
 
+        Check(VendorDrivers.CatalogVersionMatches("1156.22.20.113","1156.22.20.0113")&&
+            !VendorDrivers.CatalogVersionMatches("1156.22.20.113","1156.22.20.0112")&&
+            !VendorDrivers.CatalogVersionMatches("1156.22.20.113","1156.22.20")&&
+            !VendorDrivers.CatalogVersionMatches(null,null),"Numeric INF version comparison failed.");
         // Structure corresponds to the public Microsoft Catalog detail page for DD312322-A58A-4484-8F73-9C880B395B1B.
         string details=@"<div><span id=""ScopedViewHandler_labelArchitecture_Separator"">Architecture:</span> AMD64 </div>
 <div id=""productsDiv""><span>Supported products:</span> Windows 11 Client, version 24H2 and later, Servicing Drivers</div>
@@ -95,11 +117,29 @@ internal static class VendorSourcesTests
         Check(VendorDrivers.CatalogVersion(realtek,details.Replace("AMD64","ARM64"),26100)==null,"Wrong architecture accepted.");
         Check(VendorDrivers.CatalogVersion(realtek,details,22631)==null,"Newer OS-only driver accepted on an older build.");
         Check(VendorDrivers.CatalogVersion(realtek,details.Replace(">Realtek<",">Other provider<"),26100)==null,"Wrong provider accepted.");
+        foreach(var sample in new[]{
+            new[]{@"PCI\VEN_10DE&DEV_1E02","Display","Video","NVIDIA"},
+            new[]{@"PCI\VEN_1002&DEV_1506&SUBSYS_16031043&REV_C1","Display","Video","Advanced Micro Devices, Inc."},
+            new[]{@"PCI\VEN_8086&DEV_7D55&SUBSYS_0C911028","Display","Video","Intel Corporation"},
+            new[]{@"USB\VID_0BDA&PID_8156&REV_3101","Net","Networking","Realtek"},
+            new[]{@"USB\VID_0BDA&PID_8153&MI_00","Net","Networking","Realtek"}
+        }){
+            var test=Device("Fixture",sample[1],sample[0]);
+            var page=details.Replace("Networking",sample[2]).Replace(">Realtek<",">"+sample[3]+"<")
+                .Replace(@"pci\ven_10ec&amp;dev_8125&amp;subsys_0a6e1028&amp;rev_05",sample[0].Replace("&","&amp;"));
+            Check(VendorDrivers.CatalogVersion(test,page,26100)=="1125.30.508.2026","Missing exact offer: "+sample[0]);
+            Check(VendorDrivers.CatalogVersion(test,page.Replace(sample[2],"Other"),26100)==null,"Wrong class accepted.");
+            Check(VendorDrivers.CatalogVersion(test,page.Replace(">"+sample[3]+"<",">Impostor<"),26100)==null,"Wrong supplier accepted.");
+            test.HardwareIds=new[]{test.Instance};
+            Check(VendorDrivers.CatalogKey(test)==null,"Instance leaked to Catalog.");
+        }
         string url="https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/10/d1dd068b-b5b6-4caf-82d5-41e0956bc4f6_941cc22ac8d37ef751bffcc022f50f37858b6a5d.cab";
         string payload="downloadInformation[0].files[0].url = '"+url+"';\n"+
             "downloadInformation[0].files[0].sha256 = 'oiLxrXyef5fnaCSZZ8N4eBuTuWjoQNS5rkJiRP7CzFI=';";
         string candidate,hash;
         Check(VendorDrivers.CatalogPayload(payload,out candidate,out hash)&&candidate==url&&hash=="A222F1AD7C9E7F97E768249967C378781B93B968E840D4B9AE426244FEC2CC52","Official CAB metadata not recognized.");
+        Check(VendorDrivers.CatalogPayload(payload.Replace("/d/","/c/"),out candidate,out hash),"Official /c/ CAB rejected.");
+        Check(!VendorDrivers.CatalogPayload(payload.Replace("/d/","/x/"),out candidate,out hash),"Unexpected CAB location accepted.");
         Check(!VendorDrivers.CatalogPayload(payload.Replace("catalog.s.download.windowsupdate.com","untrusted.example"),out candidate,out hash),"Untrusted CAB download accepted.");
         Check(!VendorDrivers.CatalogPayload(payload.Replace(".cab",".exe"),out candidate,out hash),"Non-CAB package accepted.");
         Check(!VendorDrivers.CatalogPayload(payload.Split('\n')[0],out candidate,out hash),"Missing hash accepted.");

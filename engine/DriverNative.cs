@@ -265,6 +265,7 @@ namespace Wsm
         public static DriverCandidate[] List() {
             var entries=new List<DriverCandidate>();
             Visit(null,delegate(IntPtr set,ref Device device,string id) {
+                if(DriverTicket.UsesVendorApp(DriverTicket.ClassName(device.Class.ToString("D")),id)) return;
                 try {
                     WithNodes(set,ref device,id,delegate(IntPtr unused,ref Device d,DriverCandidate active,List<Node> found) {
                         var nodes=Unambiguous(found).ToList();
@@ -350,6 +351,7 @@ namespace Wsm
                     var latest=Snapshot(devices,ref d,id);
                     if(!SamePackage(latest,active.Inf,active.Section,active.Version,active.Provider,active.Hash))
                         throw new InvalidOperationException("Active driver changed.");
+                    if(!reverse && bind!=null) DriverTicket.RequireValidatedBinding(after.Data);
                     if(bind!=null) reboot=bind(devices,ref d,ref target.Driver);
                 });
             });

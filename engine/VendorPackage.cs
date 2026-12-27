@@ -92,7 +92,7 @@ namespace Wsm
                         (en?"Archive package; matching INF catalog signatures are verified separately.":"Архивный пакет; отдельно проверяются подписи каталогов подходящих INF.");
                     hash=Sha(locked);
                     if(executable)VendorArchive.Extract(archive,extracted);
-                    else if(cabinet)Cabinet.Extract(archive,extracted);
+                    else if(cabinet)Cabinet.ExtractBounded(archive,extracted,!makeSnapshot&&selection.CatalogSource!=null&&String.Equals(device.Class,"Display",StringComparison.OrdinalIgnoreCase));
                     else VendorDrivers.ExtractZip(archive,extracted);
                 }
                 var candidates=FindCandidates(device,extracted);

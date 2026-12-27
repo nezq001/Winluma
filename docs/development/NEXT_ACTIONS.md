@@ -1,6 +1,12 @@
-# Winluma release checklist
+# Следующие действия Winluma
 
-1. Repeat [Windows 11 acceptance](../testing/WINDOWS_11_RELEASES.md) for the final release binaries with standard-user UAC. Keep the legacy storage and installation identifiers.
-2. Leave the previous repository name unused to preserve redirects. Run the [published client check](https://github.com/nezq001/Winluma/actions/workflows/release-discovery.yml) to verify GitHub release discovery from Winluma 1.2.0.
-3. Test both package formats and review the [release notes](../releases/1.2.0.md). Check [known limits](../user/KNOWN_ISSUES.md). Follow the [signing procedure](../RELEASE.md) for signed packages. Never distribute lab certificates or test builds.
-4. Add results to the [test record](../testing/TEST_RESULTS.md). Continue the [hardware matrix](../../tests/driver-lab.md) with supported OEM devices.
+[Версия 1.2.2](../releases/1.2.2.md) выходит с согласованными ограничениями. Это исключение для одного выпуска. Проверки A–E остаются открытыми в указанной части. Обновления видеокарт NVIDIA и AMD исключены из поиска по решению владельца продукта.
+
+[Сборка 8d4ad1e](../testing/READINESS.md) прошла четыре сценария на Windows 11 LTSC. Коммит fd14410 добавил тест первого запуска и отмены, приложение не изменено. Доказательства и ограничения по каждому модулю записаны в [матрице](RELEASE_COMPLETENESS.md).
+
+[82480ae](../../tests/driver-lab.md) прошёл три отказа UAC, четыре подтверждения, пакетное обновление и откат двух VirtIO Net на Windows 11 LTSC 26100. Для NVIDIA, AMD, Intel и Realtek проверены загрузка CAB и сопоставление подписанных INF с тестовыми Hardware ID без установки.
+
+1. Проверить запрос учётных данных администратора из стандартной учётной записи. Подтвердить на следующей согласованной конфигурации поиск во внешнем источнике, загрузку, проверку подписи, подготовку, одобрение до записи и восстановление. Проверить прерывание между публикацией и проверкой результата. Не расширять допуск на непроверенные устройства.
+2. Пройти [сценарии нового пользователя](../testing/READINESS.md) на Windows 11 Home и Pro. Зафиксировать UAC с обычной учётной записью, отказ, ошибки сети, реальные DPI и список поддерживаемых пакетов AppX. Продолжить [аппаратную матрицу](../../tests/driver-lab.md).
+3. Проверить оставшиеся [требования](RELEASE_COMPLETENESS.md), в том числе политики настроек, установку через WinGet и восстановление после прерываний. Зафиксировать результаты по каждой операции.
+4. Завершить [проверку безопасности](../testing/SECURITY_READINESS.md). Настроить [промышленную подпись](../RELEASE.md), повторить тесты на окончательных файлах. Сохранить старое имя репозитория свободным для перенаправлений и установочные идентификаторы для миграции.

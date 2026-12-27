@@ -46,6 +46,7 @@ public partial class Shell {
         foreach(string op in new[]{"install","upgrade","uninstall"}){
             var label=op=="install"?T("Установить","Install"):op=="upgrade"?T("Обновить","Upgrade"):T("Удалить","Uninstall");
             var button=Btn(label,()=>PreviewPackages(op,label),op=="install");
+            if(op=="install")Primary(button);
             requiresSelection.Add(button);actions.Children.Add(button);
         }
         var clear=Btn(T("Снять все отметки","Clear selection"),delegate{packages.Clear();Render();},false);
@@ -75,7 +76,7 @@ public partial class Shell {
         tools.Children.Add(Btn(T("Проверить среду","Check environment"),delegate{
             bool english=en;RunRead("developer-software",T("Среда разработки","Developer environment"),()=>DeveloperEnvironment.Report(english));
         },false));
-        body.Children.Add(tools);AddReadStatus();
+        body.Children.Add(new Expander{Header=T("Инструменты WinGet и история","WinGet tools and history"),Foreground=Fg,Content=tools,Margin=new Thickness(0,0,0,6)});AddReadStatus();
         var results=Txt("",13,Muted,true);results.Margin=new Thickness(0,10,0,10);body.Children.Add(results);
         var list=new UniformGrid{Columns=2,Margin=new Thickness(0,0,-10,0)};
         list.SizeChanged+=delegate{int cols=list.ActualWidth>=900?3:list.ActualWidth>=580?2:1;if(list.Columns!=cols)list.Columns=cols;};
