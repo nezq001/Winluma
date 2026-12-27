@@ -255,11 +255,10 @@ namespace Wsm
             };
             panel.Children.Add(count);
             panel.Children.Add(reason);
-            if(validated.Length>0){
-                panel.Children.Add(Txt(T("Перед установкой Winluma сохранит исходные драйверы. При ошибке или запросе перезагрузки очередь остановится.",
-                    "Winluma backs up the current drivers first. An error or restart request stops the queue."),13,Muted,false));
-                Primary(start);
-            }else start.Visibility=Visibility.Collapsed;
+            panel.Children.Add(Txt(T("Перед установкой Winluma создаст резервную копию исходных драйверов. При ошибке или запросе перезагрузки очередь остановится.",
+                "Installation starts with the original drivers backed up. An error or restart request stops the queue."),13,Muted,false));
+            if(validated.Length>0)Primary(start);
+            else start.Visibility=Visibility.Collapsed;
             panel.Children.Add(start);
             Action<object,string,string> addOption=(option,label,guid)=>{
                 var check=new CheckBox { IsChecked=BatchChecked(option), Content=Txt(label,13,Fg,false),

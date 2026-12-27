@@ -153,8 +153,15 @@ public partial class Shell : Window {
     private void Build(){
         Background=Bg;Foreground=Fg;navPage="";
         Resources["button"]=BrandDesign.ButtonStyle();
-        if(!SystemParameters.HighContrast)Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=BrandDesign.ScrollStyle(light);
-        else Resources.Remove(typeof(System.Windows.Controls.Primitives.ScrollBar));
+        if(!SystemParameters.HighContrast){
+            Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=BrandDesign.ScrollStyle(light);
+            Resources[typeof(CheckBox)]=BrandDesign.CheckStyle(light);
+            Resources[typeof(Expander)]=BrandDesign.DetailsStyle();
+        }else{
+            Resources.Remove(typeof(System.Windows.Controls.Primitives.ScrollBar));
+            Resources.Remove(typeof(CheckBox));
+            Resources.Remove(typeof(Expander));
+        }
         var grid=new Grid{Background=Bg};navigationWidth=new ColumnDefinition{Width=new GridLength(BrandDesign.RailWidth)};grid.ColumnDefinitions.Add(navigationWidth);grid.ColumnDefinitions.Add(new ColumnDefinition());Content=grid;
         var side=new DockPanel{Background=Rail};grid.Children.Add(new Border{Child=side,BorderThickness=new Thickness(0,0,1,0),BorderBrush=Line});
         var identity=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(14,13,10,14)};

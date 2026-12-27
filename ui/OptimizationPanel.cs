@@ -250,7 +250,7 @@ namespace Wsm
                 foreach(string id in group){
                     string key=id;var row=new StackPanel{Margin=new Thickness(0,9,0,5)};
                     var check=new CheckBox{Tag=key,Foreground=Fg,IsChecked=selected.Contains(key),Content=Txt(ProfileEngine.Label(key,en),14,Fg,true),
-                        VerticalContentAlignment=VerticalAlignment.Center,Padding=new Thickness(6,4,4,4)};
+                        VerticalContentAlignment=VerticalAlignment.Center,Padding=new Thickness(2,4,4,4)};
                     AutomationProperties.SetName(check,ProfileEngine.Label(key,en));
                     controls.Add(key,check);
                     if(page=="tweaks"){
