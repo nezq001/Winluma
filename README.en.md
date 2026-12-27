@@ -20,14 +20,14 @@ Review Windows 11 settings, find compatible drivers and undo supported changes.<
 
 [What's new and release limits](docs/releases/1.2.2.md). Driver installation is limited to the tested VirtIO Net pair on Windows 11 x64 build 26100. Update Winluma manually.
 
-![System overview in the Winluma development build](docs/screenshots/dashboard.png)
+![System overview in Winluma 1.2.2](docs/screenshots/dashboard-en.png)
 
 <p align="center">
-  <a href="docs/screenshots/drivers.png"><img alt="Driver Center" src="docs/screenshots/drivers.png" width="32%"></a>
-  <a href="docs/screenshots/profiles.png"><img alt="Profiles" src="docs/screenshots/profiles.png" width="32%"></a>
-  <a href="docs/screenshots/tweaks.png"><img alt="Windows tweaks" src="docs/screenshots/tweaks.png" width="32%"></a>
+  <a href="docs/screenshots/drivers-en.png"><img alt="Driver Center" src="docs/screenshots/drivers-en.png" width="32%"></a>
+  <a href="docs/screenshots/profiles-en.png"><img alt="Profiles" src="docs/screenshots/profiles-en.png" width="32%"></a>
+  <a href="docs/screenshots/tweaks-en.png"><img alt="Windows tweaks" src="docs/screenshots/tweaks-en.png" width="32%"></a>
 </p>
-<p align="center"><a href="docs/screenshots/drivers.png">Driver Center</a> · <a href="docs/screenshots/profiles.png">Profiles</a> · <a href="docs/screenshots/tweaks.png">Windows tweaks</a></p>
+<p align="center"><a href="docs/screenshots/drivers-en.png">Driver Center</a> · <a href="docs/screenshots/profiles-en.png">Profiles</a> · <a href="docs/screenshots/tweaks-en.png">Windows tweaks</a></p>
 
 <a id="features"></a>
 

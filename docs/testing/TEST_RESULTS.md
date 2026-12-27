@@ -1,5 +1,11 @@
 # Test results
 
+## Winluma 1.2.2 • release interface
+
+[Windows build and regression tests](https://github.com/nezq001/Winluma/actions/runs/52030092129) cover the driver filter, model-only Catalog lookup, user-facing settings state and recovery paths. [WPF review](https://github.com/nezq001/Winluma/actions/runs/52030092121) measured 612 combinations of 17 pages, RU/EN, dark/light, three resolutions and three scale factors. The automated checks detected no horizontal control overflow. The README screenshots are the actual WPF renders from this run on a disposable hosted Windows runner. They show the runner's own diagnostic results. This exercise does not establish native monitor DPI behavior or physical device compatibility.
+
+See the [release](https://github.com/nezq001/Winluma/releases/tag/v1.2.2) for the specific package checks, the LTSC workflow and agreed exclusions.
+
 ## Driver Center • 1564bf0
 
 [Windows 11 x64 UI acceptance](https://github.com/nezq001/Winluma/actions/runs/51887233098) passed search, preview cancellation, a two-device NetKVM batch with backup, active INF verification after reboot, two individual rollbacks and readback after the second reboot. The signed target was staged before search. [Evidence, checksums and scope](../../tests/driver-lab.md).

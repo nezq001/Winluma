@@ -20,7 +20,7 @@
 
 [Изменения и ограничения выпуска](docs/releases/1.2.2.md). Установка драйверов доступна для проверенной пары VirtIO Net в Windows 11 x64 сборки 26100. Обновляйте Winluma вручную.
 
-![Обзор системы в разрабатываемой версии Winluma](docs/screenshots/dashboard.png)
+![Обзор системы в Winluma 1.2.2](docs/screenshots/dashboard.png)
 
 <p align="center">
   <a href="docs/screenshots/drivers.png"><img alt="Драйверы" src="docs/screenshots/drivers.png" width="32%"></a>
