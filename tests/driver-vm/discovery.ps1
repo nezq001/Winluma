@@ -8,7 +8,7 @@ $candidate=Test-Path "$PSScriptRoot\candidate.txt"
 $previous=Join-Path $PSScriptRoot 'previous.exe'
 $upgrade=Test-Path $previous
 $patch122=Test-Path "$PSScriptRoot\patch122.txt"
-$version=if($patch122){'1.2.2-rc.1'}elseif($candidate){'1.2.1'}else{'1.2.0'}
+$version=if($patch122){'1.2.2'}elseif($candidate){'1.2.1'}else{'1.2.0'}
 $key='HKCU:\Software\WindowsSetupManager\UI'
 function Assert-Package($path,$expected){
     if((Get-FileHash $path).Hash -ne $expected){throw "SHA256 mismatch $path"}
@@ -53,7 +53,10 @@ Expand-Archive $zip C:\Portable
 $portable='C:\Portable\WindowsSetupManager.exe'
 if((Get-Item $portable).VersionInfo.ProductVersion -ne $version -or (Test-Path C:\Portable\Wsm.DriverHost.exe)){throw 'Invalid portable package'}
 if($upgrade){
-    if($patch122){
+    if($patch122 -and (Test-Path "$PSScriptRoot\previous-rc.txt")){
+        Assert-Package $previous 'c5a1ae864658ac427ccb5c6f38f4df551cdb40de68218bf71a7cec75334f2bf2'
+        Install-PackageUnderTest $previous '1.2.2-rc.1'
+    }elseif($patch122){
         Assert-Package $previous 'e49b9203d9d2e6249aff581ece980815452a6607a4b83c4410b15ca19ca38a7d'
         Install-PackageUnderTest $previous '1.2.1'
     }else{
@@ -61,6 +64,19 @@ if($upgrade){
         Install-PackageUnderTest $previous '1.2.0'
     }
     Test-Window $app
+    if($patch122){
+        # Use fixture metadata before publication. Load bytes so Setup can replace the previous client.
+        $prior=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes($app)).GetType('Wsm.ReleaseEngine',$true)
+        $select=$prior.GetMethod('SelectRelease',[Reflection.BindingFlags]'NonPublic,Static')
+        $release='{"draft":false,"prerelease":false,"tag_name":"v1.2.2"}'
+        foreach($beta in @($false,$true)){
+            $feed=if($beta){"[$release]"}else{$release}
+            $params=[object[]]@($feed,$true,$beta,$null)
+            $null=$select.Invoke($null,$params)
+            if($params[3] -ne $version){throw "Previous client did not select $version beta=$beta"}
+        }
+        Write-Lab "PREVIOUS client selected stable $version on both channels using fixture metadata"
+    }
     New-Item $key -Force | Out-Null
     Set-ItemProperty $key Language en
     Set-ItemProperty $key Theme light
@@ -88,6 +104,17 @@ if($upgrade){
 if($patch122){
     $assembly=[Reflection.Assembly]::LoadFrom($portable)
     $type=$assembly.GetType('Wsm.SystemEngine',$true)
+    $nv='PCI\VEN_10DE&DEV_1E02'
+    $amd='PCI\VEN_1002&DEV_1506'
+    $net='PCI\VEN_8086&DEV_15F3'
+    $devices=[Wsm.VendorDevice[]]@(
+        [Wsm.VendorDrivers]::Match('NVIDIA GeForce RTX 4060',($nv+'\LAB'),'Display',@($nv),$null)
+        [Wsm.VendorDrivers]::Match('AMD Radeon RX 7800 XT',($amd+'\LAB'),'Display',@($amd),$null)
+        [Wsm.VendorDrivers]::Match('Intel Ethernet',($net+'\LAB'),'Net',@($net),$null)
+    )
+    $offers=[Wsm.VendorDrivers]::SearchAll($devices,$false)
+    if($offers.Length -ne 1 -or $offers[0].Vendor -ne 'Intel'){throw 'Unexpected vendor search results'}
+    Write-Lab 'GPU FILTER PASS simulated NVIDIA and AMD displays excluded, Intel Ethernet retained'
     $probe=$type.GetMethod('CheckWinGet',[Reflection.BindingFlags]'NonPublic,Static')
     $result=$probe.Invoke($null,[object[]]@($true))
     if($result.StartsWith('WinGet ')){Write-Lab 'WINGET verified source'}

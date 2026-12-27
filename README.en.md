@@ -16,9 +16,9 @@ Review Windows 11 settings, find compatible drivers and undo supported changes.<
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-586170"></a>
 </p>
 
-**[Winluma 1.2.1](https://github.com/nezq001/Winluma/releases/tag/v1.2.1) is the stable release.** Setup and Portable are unsigned. Winquora 1.1.0 cannot follow the GitHub redirect. Download Setup manually to upgrade.
+**[Winluma 1.2.2](https://github.com/nezq001/Winluma/releases/tag/v1.2.2) is the stable release.** Setup and Portable are unsigned. Winquora 1.1.0 cannot follow the GitHub redirect. Download Setup manually to upgrade.
 
-[1.2.2 RC 1](https://github.com/nezq001/Winluma/releases/tag/v1.2.2-rc.1) is an unsigned pre-release. [Changes and limitations](docs/releases/1.2.2-rc.1.md). Driver binding is limited to the tested VirtIO Net configuration.
+[What's new and release limits](docs/releases/1.2.2.md). Driver installation is limited to the tested VirtIO Net pair on Windows 11 x64 build 26100. Update Winluma manually.
 
 ![System overview in the Winluma development build](docs/screenshots/dashboard.png)
 
@@ -32,7 +32,7 @@ Review Windows 11 settings, find compatible drivers and undo supported changes.<
 <a id="features"></a>
 
 ## What you can do
-
+- **Driver Center** searches local packages, Windows Update and official catalogs. Look up an unrecognized device by hardware ID. For NVIDIA and AMD Radeon graphics updates, use NVIDIA App or AMD Software.
 - **Driver Center** compares your devices with local packages, Windows Update and supported vendor catalogs. Review the hardware match, version and source before installing.
 - **Windows tweaks** lets you choose individual settings and inspect the proposed changes before applying them.
 - **Profiles** gives you four starting points — Gaming, Work, Developer and Balanced. Adjust the selection, save it or export it as JSON.
@@ -42,14 +42,14 @@ Review Windows 11 settings, find compatible drivers and undo supported changes.<
 
 ## Download and install
 
-Requires **Windows 11 x64** and .NET Framework 4.8 or later. Choose a file from the [1.2.1 release](https://github.com/nezq001/Winluma/releases/tag/v1.2.1).
+Requires **Windows 11 x64** and .NET Framework 4.8 or later. Choose a file from the [1.2.2 release](https://github.com/nezq001/Winluma/releases/tag/v1.2.2).
 
 | Package | When to use it |
 |---|---|
-| [Setup x64](https://github.com/nezq001/Winluma/releases/download/v1.2.1/Winluma-Setup-x64.exe) | Install for all users or upgrade 1.1.0 or 1.2.0 in place. Includes the administrator component for driver changes. |
-| [Portable x64](https://github.com/nezq001/Winluma/releases/download/v1.2.1/Winluma-Portable-x64.zip) | Extract into a separate folder and run WindowsSetupManager.exe. Driver installation and rollback require Setup. |
+| [Setup x64](https://github.com/nezq001/Winluma/releases/download/v1.2.2/Winluma-Setup-x64.exe) | Install for all users or upgrade 1.2.1 or 1.2.2 RC 1 in place. Includes the administrator component for driver changes. |
+| [Portable x64](https://github.com/nezq001/Winluma/releases/download/v1.2.2/Winluma-Portable-x64.zip) | Extract into a separate folder and run WindowsSetupManager.exe. Driver installation and rollback require Setup. |
 
-**Before running 1.2.1**, compare the file's SHA-256 with [SHA256SUMS.txt](https://github.com/nezq001/Winluma/releases/download/v1.2.1/SHA256SUMS.txt). A checksum checks file contents but cannot identify the publisher. Windows may display a SmartScreen warning. This release can find new versions. Install updates manually. App rollback is unavailable in 1.2.1.
+**Before running 1.2.2**, compare the file's SHA-256 with [SHA256SUMS.txt](https://github.com/nezq001/Winluma/releases/download/v1.2.2/SHA256SUMS.txt). A checksum checks file contents but cannot identify the publisher. Windows may display a SmartScreen warning. This release can find new versions. Install updates manually. App rollback is unavailable in 1.2.2.
 
 ## Safety and privacy
 

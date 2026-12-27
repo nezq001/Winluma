@@ -324,7 +324,7 @@ try {
         $profilePath=(Get-CimInstance Win32_UserProfile | Where-Object SID -EQ $sid).LocalPath
         if(!$profilePath){throw 'No operator profile'}
         $failed=@()
-        foreach($vendor in 'AMD','Realtek','Intel','NVIDIA'){
+        foreach($vendor in 'Realtek','Intel'){
             Write-Lab "CATALOG start $vendor"
             $reader=Start-Process powershell.exe -Credential $credential -LoadUserProfile -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File $root\catalog.ps1 $vendor"
             $observer=Get-Process -Id $reader.Id

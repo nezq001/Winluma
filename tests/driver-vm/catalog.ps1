@@ -1,5 +1,5 @@
 # Use real Catalog responses and CABs on disposable runners. No staging or binding.
-param([Parameter(Mandatory)][ValidateSet('NVIDIA','AMD','Intel','Realtek')][string]$Vendor)
+param([Parameter(Mandatory)][ValidateSet('Intel','Realtek')][string]$Vendor)
 $ErrorActionPreference='Stop'
 if($env:COMPUTERNAME -ine 'WinlumaLab' -or $env:USERNAME -ine 'LabOperator' -or
     (Get-CimInstance Win32_ComputerSystem).Model -cne 'Disposable driver VM' -or
@@ -11,8 +11,6 @@ $log=Join-Path $env:USERPROFILE "catalog-$Vendor.txt"
 function Write-Result([string]$message){Add-Content -LiteralPath $log -Value $message -Encoding UTF8}
 trap {Write-Result ("FAIL "+$_.Exception.GetBaseException().Message+' '+$_.ScriptStackTrace);exit 1}
 $ids=@{
-    NVIDIA='PCI\VEN_10DE&DEV_1E02'
-    AMD='PCI\VEN_1002&DEV_1506&SUBSYS_16031043&REV_C1'
     Intel='PCI\VEN_8086&DEV_7D55&SUBSYS_0C911028'
     Realtek='USB\VID_0BDA&PID_8156&REV_3101'
 }

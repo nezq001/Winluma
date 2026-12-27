@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       prepare_draft:
-        description: Create the unpublished 1.2.2 RC 1 draft only after both guests pass
+        description: Create the unpublished 1.2.2 draft only after all guests pass
         type: boolean
         default: false
 permissions:
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [clean, upgrade]
+        scenario: [clean, upgrade, upgrade-rc, drivers, tweaks]
     runs-on: ubuntu-24.04
     timeout-minutes: 95
     steps:
@@ -44,7 +44,7 @@ jobs:
           path: ${{ runner.temp }}/candidate
           github-token: ${{ github.token }}
           run-id: ${{ inputs.build_run }}
-      - name: Test 1.2.2 RC 1 on fresh Windows 11
+      - name: Test 1.2.2 on fresh Windows 11 LTSC x64
         env:
           WINLUMA_DISCOVERY: 'true'
           WINLUMA_TEST_SOURCE: 'true'
@@ -56,6 +56,13 @@ jobs:
           if [[ "$SCENARIO" == upgrade ]]; then
             curl -fsSL --proto '=https' --retry 3 https://github.com/nezq001/Winluma/releases/download/v1.2.1/Winluma-Setup-x64.exe -o "$RUNNER_TEMP/previous.exe"
             echo "e49b9203d9d2e6249aff581ece980815452a6607a4b83c4410b15ca19ca38a7d  $RUNNER_TEMP/previous.exe" | sha256sum -c -
+          elif [[ "$SCENARIO" == upgrade-rc ]]; then
+            curl -fsSL --proto '=https' --retry 3 https://github.com/nezq001/Winluma/releases/download/v1.2.2-rc.1/Winluma-Setup-x64.exe -o "$RUNNER_TEMP/previous.exe"
+            echo "c5a1ae864658ac427ccb5c6f38f4df551cdb40de68218bf71a7cec75334f2bf2  $RUNNER_TEMP/previous.exe" | sha256sum -c -
+          elif [[ "$SCENARIO" == drivers ]]; then
+            export WINLUMA_DISCOVERY=false WINLUMA_LIVE_UAC=true WINLUMA_CATALOG_TEST=true
+          elif [[ "$SCENARIO" == tweaks ]]; then
+            export WINLUMA_DISCOVERY=false WINLUMA_TWEAK_VM=true
           fi
           bash tests/driver-vm/run.sh prepare
           bash tests/driver-vm/run.sh accept
@@ -83,7 +90,7 @@ jobs:
           path: ${{ runner.temp }}/candidate
           github-token: ${{ github.token }}
           run-id: ${{ inputs.build_run }}
-      - name: Attach only the exact tested files to an unpublished prerelease
+      - name: Attach only the exact tested files to a release draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -92,9 +99,9 @@ jobs:
           sha256sum Winluma-Setup-x64.exe Winluma-Portable-x64.zip > "$RUNNER_TEMP/recomputed"
           tr -d '\r' < SHA256SUMS.txt | cmp - "$RUNNER_TEMP/recomputed"
           cat "$RUNNER_TEMP/recomputed"
-          cp "$GITHUB_WORKSPACE/docs/releases/1.2.2-rc.1.md" "$RUNNER_TEMP/notes.md"
+          cp "$GITHUB_WORKSPACE/docs/releases/1.2.2.md" "$RUNNER_TEMP/notes.md"
           echo >> "$RUNNER_TEMP/notes.md"
           echo "[Проверка файлов на Windows 11]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)" >> "$RUNNER_TEMP/notes.md"
-          gh release create v1.2.2-rc.1 Winluma-Setup-x64.exe Winluma-Portable-x64.zip SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --draft --prerelease --target "$GITHUB_SHA" \
-            --title 'Winluma 1.2.2 RC 1 · Windows 11 x64' --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create v1.2.2 Winluma-Setup-x64.exe Winluma-Portable-x64.zip SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title 'Winluma 1.2.2 · Windows 11 x64' --notes-file "$RUNNER_TEMP/notes.md"

@@ -82,7 +82,8 @@ prepare() {
     if [[ "${WINLUMA_CANDIDATE:-}" =~ ^12[12]$ ]]; then
       if [[ "$WINLUMA_CANDIDATE" == 122 ]]; then touch "$work/media/patch122.txt"; fi
       cp "$RUNNER_TEMP/candidate/SHA256SUMS.txt" "$work/media/candidate.txt"
-      if [[ "${SCENARIO:-}" == upgrade ]]; then cp "$RUNNER_TEMP/previous.exe" "$work/media/"; fi
+      if [[ "${SCENARIO:-}" == upgrade || "${SCENARIO:-}" == upgrade-rc ]]; then cp "$RUNNER_TEMP/previous.exe" "$work/media/"; fi
+      if [[ "${SCENARIO:-}" == upgrade-rc ]]; then touch "$work/media/previous-rc.txt"; fi
     fi
   fi
   if [[ "${WINLUMA_TWEAK_VM:-}" == true ]]; then cp tests/driver-vm/tweaks-ui.ps1 "$work/media/"; fi
@@ -277,7 +278,6 @@ if [[ -f "$work/media/discovery.ps1" ]]; then attempts=500; fi
 if [[ -f "$work/media/candidate.txt" ]]; then
   expected=DISCOVERY-$WINLUMA_CANDIDATE
   if [[ -f "$work/media/previous.exe" ]]; then expected=UPGRADE-$WINLUMA_CANDIDATE; fi
-  if [[ "$WINLUMA_CANDIDATE" == 122 ]]; then expected="$expected-rc1"; fi
 fi
 for ((attempt=0; attempt<attempts; attempt++)); do
   if [[ -f "$out/guest.log" ]]; then

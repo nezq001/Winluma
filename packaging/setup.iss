@@ -1,7 +1,7 @@
 [Setup]
 AppId={{C8112879-90C5-432D-B284-4B4614849789}
 AppName=Winluma
-#define WsmVersion "1.2.2-rc.1"
+#define WsmVersion "1.2.2"
 AppVersion={#WsmVersion}
 VersionInfoVersion=1.2.2.0
 VersionInfoProductTextVersion={#WsmVersion}

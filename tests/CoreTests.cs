@@ -91,6 +91,12 @@ internal static class CoreTests
             string updateTarget;
             Check(ReleaseEngine.SelectRelease(stable,true,false,out updateTarget).Contains("v2.0.0") &&
                 updateTarget=="2.0.0","stable response offers canonical setup version");
+            const string final122=@"{""draft"":false,""prerelease"":false,""tag_name"":""v1.2.2""}";
+            const string rc122=@"{""draft"":false,""prerelease"":true,""tag_name"":""v1.2.2-rc.1""}";
+            Check(ReleaseEngine.CompareVersions("1.2.2","1.2.2-rc.1")>0 &&
+                ReleaseEngine.SelectRelease(final122,true,false,out updateTarget)=="You have the latest version." && updateTarget==null &&
+                ReleaseEngine.SelectRelease("["+rc122+","+final122+"]",true,true,out updateTarget)=="No newer release found." && updateTarget==null,
+                "stable 1.2.2 neither reinstalls itself nor downgrades to RC 1");
             const string feed=@"[
                 {""draft"":false,""prerelease"":true,""tag_name"":""v2.1.0-beta.10"",""body"":""old""},
                 {""draft"":true,""prerelease"":false,""tag_name"":""v8.0.0""},

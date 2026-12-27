@@ -4,5 +4,5 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyProduct("Winluma")]
 [assembly: AssemblyDescription("Winluma for Windows 11")]
 [assembly: AssemblyVersion("1.2.2.0")]
-[assembly: AssemblyInformationalVersion("1.2.2-rc.1")]
+[assembly: AssemblyInformationalVersion("1.2.2")]
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
