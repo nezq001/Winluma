@@ -234,8 +234,24 @@ namespace Wsm
             using(var process=Process.Start(start))
             {
                 process.WaitForExit();
+                if(process.ExitCode==0 && op=="uninstall"){
+                    // Some uninstallers return before their child removes the registration.
+                    const int notFound=unchecked((int)0x8A150014);
+                    VerifyRemoval(()=>Capture(start.FileName,"list --id "+pkg+" --exact --source winget --disable-interactivity",
+                        30000,Encoding.UTF8,notFound)==null,()=>System.Threading.Thread.Sleep(3000),en);
+                }
                 return process.ExitCode;
             }
+        }
+
+        internal static void VerifyRemoval(Func<bool> absent,Action wait,bool en)
+        {
+            for(int i=0;i<5;i++){
+                if(i!=0)wait();
+                if(absent())return;
+            }
+            throw new InvalidOperationException(T(en,"WinGet всё ещё видит программу. Проверьте окно удаления и список установленных приложений.",
+                "WinGet still lists the app. Check the uninstaller and Installed apps."));
         }
 
         private static string VerifiedWinGet(bool en)
@@ -286,7 +302,7 @@ namespace Wsm
             return true;
         }
 
-        private static string Capture(string file,string args,int timeout,Encoding encoding)
+        private static string Capture(string file,string args,int timeout,Encoding encoding,int? notFound=null)
         {
             var start=new ProcessStartInfo(file,args) { WorkingDirectory=Environment.SystemDirectory,UseShellExecute=false,
                 CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=encoding,StandardErrorEncoding=encoding };
@@ -295,6 +311,7 @@ namespace Wsm
                 Task<string> output=p.StandardOutput.ReadToEndAsync(), error=p.StandardError.ReadToEndAsync();
                 if(!p.WaitForExit(timeout)) { p.Kill(); throw new TimeoutException(Path.GetFileName(file)); }
                 Task.WaitAll(output,error);
+                if(p.ExitCode==notFound)return null;
                 if(p.ExitCode!=0) throw new InvalidOperationException(Path.GetFileName(file)+" • 0x"+p.ExitCode.ToString("X8")+" "+(error.Result.Length>0?error.Result:output.Result).Trim());
                 return output.Result.Trim();
             }

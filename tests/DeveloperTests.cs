@@ -15,6 +15,13 @@ internal static class DeveloperTests
         string dir=Path.Combine(ProfileEngine.Data,"software-test-"+Guid.NewGuid().ToString("N"));
         string log=Path.Combine(dir,"winget-v1.tsv");
         try {
+            int probes=0,waits=0;
+            SystemEngine.VerifyRemoval(()=>++probes==3,()=>waits++,true);
+            Check(probes==3 && waits==2,"wait for delayed uninstall registration cleanup");
+            bool stillListed=false;
+            try{SystemEngine.VerifyRemoval(()=>false,()=>{},true);}
+            catch(InvalidOperationException){stillListed=true;}
+            Check(stillListed,"zero exit alone cannot confirm removal");
             foreach(string op in new[]{"install","upgrade","uninstall"}){
                 string prefix=op+" --id Git.Git --exact --source winget ";
                 string suffix=op=="install"?" --no-upgrade":"";
