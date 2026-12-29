@@ -24,7 +24,7 @@ jobs:
       - name: Verify upstream build provenance
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_SHA: 0fedc02ad87881bcd3a18d93cbd3e055dda5740e
+          EXPECTED_SHA: d0a3167a08a68b869843348be5993af68886e047
           BUILD_RUN: ${{ inputs.build_run }}
         run: |
           set -euo pipefail
