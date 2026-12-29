@@ -243,15 +243,24 @@ namespace Wsm
 
         internal static string CheckWinGet(bool en)
         {
+            string report;
+            TryCheckWinGet(en,out report);
+            return report;
+        }
+
+        internal static bool TryCheckWinGet(bool en,out string report)
+        {
             try {
                 string version=Capture(VerifiedWinGet(en),"--version",15000,Encoding.UTF8);
-                return "WinGet "+version+Environment.NewLine+
+                report="WinGet "+version+Environment.NewLine+
                     T(en,"Источник соответствует каталогу Microsoft. Доступность отдельных пакетов проверяется при запуске операции.",
                         "The source matches the Microsoft catalog. Individual packages are checked when an operation starts.");
+                return true;
             } catch(Exception e) {
-                return T(en,"Не удалось проверить WinGet. Проверьте установщик приложений Microsoft и источник winget. Настройки не изменены.",
+                report=T(en,"Не удалось проверить WinGet. Проверьте установщик приложений Microsoft и источник winget. Настройки не изменены.",
                     "Could not verify WinGet. Check Microsoft App Installer and the winget source. No settings were changed.")+
                     Environment.NewLine+e.GetBaseException().Message;
+                return false;
             }
         }
 

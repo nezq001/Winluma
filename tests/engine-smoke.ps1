@@ -89,10 +89,11 @@ class ReadOnlyProbe {
         try { SystemEngine.Read("home",true,new System.Threading.CancellationToken(true)); return 8; } catch(OperationCanceledException) {}
         try { SystemEngine.Run("not-permitted",true); return 3; } catch(ArgumentException) {}
         if(Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted"){
-            string readiness=SystemEngine.CheckWinGet(true);
-            if(readiness.StartsWith("WinGet ") && readiness.Contains("matches the Microsoft catalog"))
+            string readiness;
+            bool ready=SystemEngine.TryCheckWinGet(true,out readiness);
+            if(ready && readiness.StartsWith("WinGet ") && readiness.Contains("matches the Microsoft catalog"))
                 Console.WriteLine("WinGet readiness: verified source and client version");
-            else if(readiness.StartsWith("Could not verify WinGet.") && readiness.Contains("Microsoft App Installer"))
+            else if(!ready && readiness.StartsWith("Could not verify WinGet.") && readiness.Contains("Microsoft App Installer"))
                 Console.WriteLine("WinGet readiness: source unavailable, diagnostic returned");
             else return 20;
         }

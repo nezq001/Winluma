@@ -116,7 +116,15 @@ if($patch122){
     if($offers.Length -ne 1 -or $offers[0].Vendor -ne 'Intel'){throw 'Unexpected vendor search results'}
     Write-Lab 'GPU FILTER PASS simulated NVIDIA and AMD displays excluded, Intel Ethernet retained'
     $probe=$type.GetMethod('CheckWinGet',[Reflection.BindingFlags]'NonPublic,Static')
-    $result=$probe.Invoke($null,[object[]]@($true))
+    $check=$type.GetMethod('TryCheckWinGet',[Reflection.BindingFlags]'NonPublic,Static')
+    if($check){
+        $arguments=[object[]]@($true,$null)
+        $ready=$check.Invoke($null,$arguments)
+        $result=$arguments[1]
+        if($ready -ne $result.StartsWith('WinGet ')){throw 'WinGet readiness disagrees with diagnostic'}
+    }else{
+        $result=$probe.Invoke($null,[object[]]@($true))
+    }
     if($result.StartsWith('WinGet ')){Write-Lab 'WINGET verified source'}
     elseif($result.StartsWith('Could not verify WinGet.')){Write-Lab 'WINGET unavailable with diagnostic'}
     else{throw 'Unexpected preflight result'}
