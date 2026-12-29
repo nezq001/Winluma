@@ -100,6 +100,7 @@ function Invoke-Ui($action){
     } 450
     Write-Lab "RESULT $id $action $report"
     Close-LabUiReport $action $id
+    if($action -eq 'Upgrade' -and $id -eq 'Valve.Steam' -and $report.EndsWith('No applicable update')){return $true}
     if($report -notmatch '0x00000000$'){
         Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir\WinGet-*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | ForEach-Object {
             Get-Content $_.FullName | Select-String 'error|failed|0x8|no applicable|requires' | Select-Object -Last 4 | ForEach-Object {Write-Lab (($_.Line -split 'https?://')[0])}
@@ -135,8 +136,9 @@ foreach($id in $targets){
         if($selection.Current.ToggleState -eq 'Off'){$selection.Toggle()}
         if($versions.Count -lt 2){
             if(!(Invoke-Ui Install)){throw 'Install failed'}
-            Write-Lab "INSTALLED $id $(Version-Of $id)"
-            $null=Invoke-Ui Upgrade
+            $only=Version-Of $id
+            Write-Lab "INSTALLED $id $only"
+            if(!$only -or $id -ne 'Valve.Steam' -or !(Invoke-Ui Upgrade) -or (Version-Of $id) -ne $only){throw 'Single version check failed'}
             Remove-TestApp
             Write-Lab "SINGLE $id"
             continue
