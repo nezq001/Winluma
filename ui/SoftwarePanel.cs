@@ -155,9 +155,11 @@ public partial class Shell {
                 "Installers may request administrator privileges. Publisher terms apply.");
         if(op=="uninstall")summary+="\n"+T("Удаление может затронуть данные программы. Автоматический откат недоступен.",
             "Removal can affect application data. Automatic rollback is unavailable.");
-        if(PreviewConfirm(label,summary,label))RunPackageQueue(ids,op,label);
+        var silent=new CheckBox{Content=T("Без окон установщика (стандартные параметры)","Skip installer dialogs (default settings)"),
+            Foreground=Fg,Margin=new Thickness(0,12,0,0)};
+        if(PreviewConfirm(label,summary,label,silent))RunPackageQueue(ids,op,label,silent.IsChecked==true);
     }
-    private void RunPackageQueue(string[] ids,string op,string label){
+    private void RunPackageQueue(string[] ids,string op,string label,bool silent){
         if(busy)return;
         bool english=en,finished=false,started=false;
         string report=null;
@@ -188,7 +190,7 @@ public partial class Shell {
                 started=true;
                 try{
                     report=await Task.Run(()=>SoftwareEngine.RunPackages(ids,op,english,SoftwareEngine.HistoryDirectory,
-                        SystemEngine.ExecutePackage,cancel.Token,(index,id)=>dialog.Dispatcher.Invoke(new Action(delegate{
+                        (pkg,operation,language)=>SystemEngine.ExecutePackage(pkg,operation,language,silent),cancel.Token,(index,id)=>dialog.Dispatcher.Invoke(new Action(delegate{
                             currentApp.Text=SoftwareEngine.Label(id,english);
                             bar.Value=index;
                             stop.IsEnabled=!cancel.IsCancellationRequested && index+1<ids.Length;

@@ -15,6 +15,13 @@ internal static class DeveloperTests
         string dir=Path.Combine(ProfileEngine.Data,"software-test-"+Guid.NewGuid().ToString("N"));
         string log=Path.Combine(dir,"winget-v1.tsv");
         try {
+            foreach(string op in new[]{"install","upgrade","uninstall"}){
+                string prefix=op+" --id Git.Git --exact --source winget ";
+                string suffix=op=="install"?" --no-upgrade":"";
+                Check(SystemEngine.PackageArguments("Git.Git",op,false)==prefix+"--interactive"+suffix &&
+                    SystemEngine.PackageArguments("Git.Git",op,true)==prefix+"--silent --disable-interactivity"+suffix,
+                    "explicit installer mode without automatic agreements for "+op);
+            }
             Check(PackageHistory.Report(dir,true).Contains("No package") && !Directory.Exists(dir),"empty history is read-only");
             using(var stop=new System.Threading.CancellationTokenSource()){
                 int attempts=0,progress=0;

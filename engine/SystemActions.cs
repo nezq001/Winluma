@@ -214,12 +214,23 @@ namespace Wsm
             return PowerShellAppx("Appx\\Get-AppxPackage | Sort-Object Name | ForEach-Object { $p=$_; $state=if ($p.NonRemovable -or $p.IsFramework -or $p.IsResourcePackage) {'"+protectedText+"'}else{'"+removable+"'}; $p.Name+'   •   '+$p.Version+'   •   '+$state; if ($p.Dependencies) {'   ↳ '+(($p.Dependencies | ForEach-Object {$_.Name}) -join ', ')} }");
         }
 
-        internal static int ExecutePackage(string pkg,string op,bool en)
+        internal static string PackageArguments(string pkg,string op,bool silent)
         {
             if(!PackageIds.Contains(pkg,StringComparer.Ordinal) || (op!="install" && op!="upgrade" && op!="uninstall")) throw new ArgumentException("Unknown package operation");
-            string exe=VerifiedWinGet(en);
-            var start=new ProcessStartInfo(exe,op+" --id "+pkg+" --exact --source winget --interactive"+(op=="install"?" --no-upgrade":""))
-            { UseShellExecute=false, WorkingDirectory=Environment.SystemDirectory };
+            return op+" --id "+pkg+" --exact --source winget "+
+                (silent?"--silent --disable-interactivity":"--interactive")+(op=="install"?" --no-upgrade":"");
+        }
+
+        internal static int ExecutePackage(string pkg,string op,bool en)
+        {
+            return ExecutePackage(pkg,op,en,false);
+        }
+
+        internal static int ExecutePackage(string pkg,string op,bool en,bool silent)
+        {
+            string args=PackageArguments(pkg,op,silent);
+            var start=new ProcessStartInfo(VerifiedWinGet(en),args)
+            { UseShellExecute=false, CreateNoWindow=silent, WorkingDirectory=Environment.SystemDirectory };
             using(var process=Process.Start(start))
             {
                 process.WaitForExit();
