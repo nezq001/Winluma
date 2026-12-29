@@ -218,7 +218,7 @@ namespace Wsm
         {
             if(!PackageIds.Contains(pkg,StringComparer.Ordinal) || (op!="install" && op!="upgrade" && op!="uninstall")) throw new ArgumentException("Unknown package operation");
             string exe=VerifiedWinGet(en);
-            var start=new ProcessStartInfo(exe,op+" --id "+pkg+" --exact --source winget --interactive")
+            var start=new ProcessStartInfo(exe,op+" --id "+pkg+" --exact --source winget --interactive"+(op=="install"?" --no-upgrade":""))
             { UseShellExecute=false, WorkingDirectory=Environment.SystemDirectory };
             using(var process=Process.Start(start))
             {

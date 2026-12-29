@@ -25,6 +25,19 @@ internal static class DeveloperTests
                     !PackageHistory.Report(dir,true).Contains("7zip"),"stop after current package without phantom history");
                 File.Delete(log);
             }
+            foreach(string operation in new[]{"install","upgrade"}){
+                int count=0;
+                int skip=operation=="install"?unchecked((int)0x8A150061):unchecked((int)0x8A15002B);
+                string reason=operation=="install"?"Already installed":"No applicable update";
+                string batch=SoftwareEngine.RunPackages(new[]{"Git.Git","7zip.7zip"},operation,true,dir,
+                    (pkg,op,en)=>++count==1?skip:0);
+                Check(count==2 && batch.Contains(reason) && PackageHistory.Report(dir,true).Contains(reason+" 0x"+skip.ToString("X8")),
+                    "WinGet skips only matching "+operation+" outcomes and preserves codes");
+                count=0;
+                SoftwareEngine.RunPackages(new[]{"Git.Git","7zip.7zip"},"uninstall",true,dir,(pkg,op,en)=>{count++;return skip;});
+                Check(count==1,"unexpected uninstall status stops the queue");
+                File.Delete(log);
+            }
             int calls=0;
             string report=SoftwareEngine.RunPackages(new[]{"Git.Git","7zip.7zip","Mozilla.Firefox"},"upgrade",true,dir,
                 (pkg,op,en)=>++calls==1?0:-1);
