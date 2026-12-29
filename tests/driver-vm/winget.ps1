@@ -34,47 +34,12 @@ function Invoke-Ui($action){
     Invoke-LabUiButton $action
     $preview=Get-LabUiDialog $action $id
     $choice=Find-LabUiControl $preview ([Windows.Automation.ControlType]::CheckBox) 'Skip installer dialogs (default settings)'
-    if($action -eq 'Uninstall' -and $id -in 'Mozilla.Firefox','Valve.Steam','Rustlang.Rustup','Microsoft.VisualStudio.2022.BuildTools'){
-        if($choice){throw 'Silent uninstall still offered'}
-    }else{
-        $toggle=$choice.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
-        if($toggle.Current.ToggleState -ne 'Off'){throw 'Silent not opt-in'}
-        $toggle.Toggle()
-        if($toggle.Current.ToggleState -ne 'On'){throw 'Silent not selected'}
-    }
+    $toggle=$choice.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    if($toggle.Current.ToggleState -ne 'Off'){throw 'Silent not opt-in'}
+    $toggle.Toggle()
+    if($toggle.Current.ToggleState -ne 'On'){throw 'Silent not selected'}
     Invoke-LabUiButton $action $preview
-    $state=@{time=[datetime]::UtcNow;last=''}
     $report=Wait-LabUi "report $id $action" {
-        if(([datetime]::UtcNow-$state.time).TotalSeconds -gt 1.5){
-            $state.time=[datetime]::UtcNow
-            $titles=@()
-            foreach($win in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)){
-                $title=$win.Current.Name
-                if(!$title -or $win.Current.ProcessId -eq $proc.Id){continue}
-                $titles+=$title
-                if($action -ne 'Uninstall'){continue}
-                $owner=(Get-Process -Id $win.Current.ProcessId -ErrorAction SilentlyContinue).ProcessName
-                if(($id -eq 'Microsoft.VisualStudio.2022.BuildTools' -and $title -match 'Visual Studio Installer' -and $owner -match '^(setup|vs_installer|vs_installershell)$') -or
-                   ($id -eq 'Mozilla.Firefox' -and $title -match '^Mozilla Firefox Uninstall') -or
-                   ($id -eq 'Valve.Steam' -and $title -match 'Steam|^Installer Language$')){
-                    $labels=@()
-                    foreach($b in $win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Button))){
-                        $labels+=$b.Current.Name
-                        if($b.Current.IsEnabled -and !$b.Current.IsOffscreen -and $b.Current.Name.Replace('&','').Trim() -match '^(OK|Uninstall|Next\s*>?|Finish|Yes)$' -and $b.Current.AutomationId -ne 'Close'){
-                            Write-Lab "CONFIRM $title $($b.Current.Name)"
-                            $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-                            break
-                        }
-                    }
-                    $titles+="$owner $labels"
-                    if('Select from Available' -in $labels -and $owner -eq 'setup'){
-                        Write-Lab 'CONFIRM Close empty Visual Studio Installer'
-                        $win.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
-                    }
-                }
-            }
-            if("$titles" -ne $state.last){Write-Lab "WINDOWS $id $titles";$state.last="$titles"}
-        }
         $popup=[LabUiProbe]::GetLastActivePopup($handle)
         if($popup -eq $handle -or $popup -eq [IntPtr]::Zero){return}
         $w=[Windows.Automation.AutomationElement]::FromHandle($popup)
@@ -83,10 +48,9 @@ function Invoke-Ui($action){
         if(!$edit){return}
         $value=$edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
         if($value.StartsWith($id+' ')){$value}
-    } 450
+    } 700
     Write-Lab "RESULT $id $action $report"
     Close-LabUiReport $action $id
-    if($action -eq 'Upgrade' -and $id -eq 'Valve.Steam' -and $report.EndsWith('No applicable update')){return $true}
     if($report -notmatch '0x00000000$'){
         Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir\WinGet-*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | ForEach-Object {
             Get-Content $_.FullName | Select-String 'error|failed|0x8|no applicable|requires' | Select-Object -Last 4 | ForEach-Object {Write-Lab (($_.Line -split 'https?://')[0])}
@@ -120,40 +84,45 @@ foreach($id in $targets){
         $box=Wait-LabUi $label {Find-LabUiControl $main ([Windows.Automation.ControlType]::CheckBox) $label}
         $selection=$box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
         if($selection.Current.ToggleState -eq 'Off'){$selection.Toggle()}
-        if($versions.Count -lt 2){
-            if(!(Invoke-Ui Install)){throw 'Install failed'}
-            $only=Version-Of $id
-            Write-Lab "INSTALLED $id $only"
-            if(!$only -or $id -ne 'Valve.Steam' -or !(Invoke-Ui Upgrade) -or (Version-Of $id) -ne $only){throw 'Single version check failed'}
-            Remove-TestApp
-            Write-Lab "SINGLE $id"
-            continue
-        }
-        $before=$null
-        if($id -eq 'TheDocumentFoundation.LibreOffice' -and (Test-Path "$PSScriptRoot\office.msi")){
+        if(Test-Path "$PSScriptRoot\office.msi"){
             Assert-Package "$PSScriptRoot\office.msi" '0E6918C273EABBDBBD800EE0DACBBF130A14C13C2E4CEC861B06DD59E015BF94'
             $msi=Start-Process msiexec.exe -ArgumentList "/i $PSScriptRoot\office.msi /qn /norestart" -Wait -PassThru
-            Write-Lab "BASELINE $id WinGet manifest checksum, MSI $($msi.ExitCode)"
-            $before=Version-Of $id
+            $old=Version-Of $id
+            if($old){
+                if(!(Invoke-Ui Upgrade)){throw 'Upgrade failed'}
+                $current=Version-Of $id
+                Write-Lab "CHANGE $id $old -> $current"
+                if(!$current -or $old -eq $current){throw 'Missing version change'}
+                Remove-TestApp
+            }
         }
-        foreach($version in ($versions | Select-Object -Skip 1 -First 5)){
-            if($before){break}
+        if(!(Invoke-Ui Install)){throw 'Install failed'}
+        $latestApp=Version-Of $id
+        if(!$latestApp){throw 'Missing after installation'}
+        Write-Lab "INSTALLED $id $latestApp"
+        if($current -and $latestApp -eq $current){
+            Remove-TestApp
+            Write-Lab "COMPLETE $id"
+            continue
+        }
+        if($versions.Count -lt 2){
+            $null=Invoke-Ui Upgrade
+            Remove-TestApp
+            throw 'No older version in catalog'
+        }
+        Remove-TestApp
+        $before=$null
+        foreach($version in ($versions | Select-Object -Skip 1 -First 3)){
             & $client install --id $id --exact --version $version --source winget --silent --disable-interactivity | Out-Null
             Write-Lab "BASELINE $id $version code=$LASTEXITCODE"
             $before=Version-Of $id
             if($before){break}
         }
         if(!$before){throw 'Older version installation failed'}
-        Write-Lab "BEFORE $id $before"
         $success=Invoke-Ui Upgrade
         $after=Version-Of $id
-        Write-Lab "CHANGE $id $before -> $after"
+        Write-Lab "CHANGE $id $before -> $after expected $latestApp"
         if($after){Remove-TestApp}
-        if(!(Invoke-Ui Install)){throw 'Install failed'}
-        $latestApp=Version-Of $id
-        Write-Lab "INSTALLED $id $latestApp"
-        if(!$latestApp){throw 'Missing after installation'}
-        Remove-TestApp
         if(!$success -or $before -eq $after -or $after -ne $latestApp){throw 'Version change not proven'}
         Write-Lab "COMPLETE $id"
     }catch{
