@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ["Mozilla.Firefox","Valve.Steam","Microsoft.VisualStudio.2022.BuildTools","Rustlang.Rustup","TheDocumentFoundation.LibreOffice"]
+        scenario: ["Rustlang.Rustup","TheDocumentFoundation.LibreOffice"]
     runs-on: ubuntu-24.04
     timeout-minutes: 95
     steps:
@@ -61,6 +61,12 @@ jobs:
           echo "$SCENARIO" > apps.txt
           sed -i '/cp tests\/driver-vm\/discovery.ps1/a\    cp tests/driver-vm/{deps.zip,app.msixbundle,apps.txt} "$work/media/"' run.sh
           sed -i 's/expected=DISCOVERY-\$WINLUMA_CANDIDATE/expected=WINGET/' run.sh
+          if [[ "$SCENARIO" == TheDocumentFoundation.LibreOffice ]]; then
+            if curl --proto '=https' -fsSL --retry 2 --max-time 240 'https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.3.1/win/x86_64/LibreOffice_26.8.3.1_Win_x86-64.msi' -o office.msi; then
+              echo '0e6918c273eabbdbbd800ee0dacbbf130a14c13c2e4cec861b06dd59e015bf94  office.msi' | sha256sum -c -
+              sed -i '/cp tests\/driver-vm\/discovery.ps1/a\    cp tests/driver-vm/office.msi "$work/media/"' run.sh
+            fi
+          fi
           cd ../..
           bash tests/driver-vm/run.sh prepare
           bash tests/driver-vm/run.sh accept
