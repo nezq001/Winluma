@@ -10,31 +10,63 @@ permissions:
   contents: read
   actions: read
 jobs:
-  catalog:
-    runs-on: windows-2025
-    timeout-minutes: 10
+  windows11:
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [clean]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify upstream build provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: 0fedc02ad87881bcd3a18d93cbd3e055dda5740e
+          BUILD_RUN: ${{ inputs.build_run }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" |
+            jq -e --arg sha "$EXPECTED_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              .head_sha==$sha and .head_repository.full_name==$repo and
+              .event=="push" and .head_branch=="development/winget-preflight" and
+              .path==".github/workflows/windows.yml" and .conclusion=="success"' >/dev/null
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: Winluma-preview-x64
-          path: candidate
+          path: ${{ runner.temp }}/candidate
           github-token: ${{ github.token }}
           run-id: ${{ inputs.build_run }}
-      - name: Check exact IDs against WinGet
+      - name: Test 1.2.2 on fresh Windows 11 LTSC x64
         env:
-          BUILD_RUN: ${{ inputs.build_run }}
-        shell: powershell
+          WINLUMA_DISCOVERY: 'true'
+          WINLUMA_TEST_SOURCE: 'true'
+          WINLUMA_CANDIDATE: '122'
+          SCENARIO: ${{ matrix.scenario }}
         run: |
-          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:BUILD_RUN -ne '52565934419'){throw 'Unexpected runner or build'}
-          Expand-Archive candidate/Winluma-Portable-x64.zip -DestinationPath app
-          $exe=Get-ChildItem app -Recurse -Filter WindowsSetupManager.exe | Select-Object -First 1
-          $assembly=[Reflection.Assembly]::LoadFrom($exe.FullName)
-          $method=$assembly.GetType('Wsm.SystemEngine').GetMethod('VerifiedWinGet',[Reflection.BindingFlags]'NonPublic,Static')
-          $winget=$method.Invoke($null,[object[]]@($true))
-          $failed=@()
-          foreach($id in [Wsm.SoftwareEngine]::Ids){
-            & $winget show --source winget --id $id --exact --disable-interactivity | Out-Null
-            Write-Host "$id returned $LASTEXITCODE"
-            if ($LASTEXITCODE){$failed+=$id}
-          }
-          if($failed.Count){throw "Unresolved IDs $failed"}
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/candidate" && sha256sum -c SHA256SUMS.txt)
+          cd tests/driver-vm
+          url=https://github.com/microsoft/winget-cli/releases/download/v1.30.320
+          curl --proto '=https' -fsSL --retry 3 "$url/DesktopAppInstaller_Dependencies.zip" -o deps.zip
+          curl --proto '=https' -fsSL --retry 3 "$url/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle" -o app.msixbundle
+          echo '30201a7a84d2204ec2f22729794f86f726cde5c6f33437d1e54a2bc113b500a0  deps.zip' | sha256sum -c -
+          echo 'b2e5161a4e767b18965712a709ddb1b9c01e277a315deb0e125637fa2e627a3c  app.msixbundle' | sha256sum -c -
+          unzip -Z1 deps.zip | grep -i x64
+          sed -i '/^\$latest=\$null/,$d' discovery.ps1
+          cat winget.ps1 >> discovery.ps1
+          sed -i '/cp tests\/driver-vm\/discovery.ps1/a\    cp tests/driver-vm/{deps.zip,app.msixbundle} "$work/media/"' run.sh
+          sed -i 's/expected=DISCOVERY-\$WINLUMA_CANDIDATE/expected=WINGET/' run.sh
+          cd ../..
+          bash tests/driver-vm/run.sh prepare
+          bash tests/driver-vm/run.sh accept
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: win11-122-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/winluma-driver-vm-evidence/
+          retention-days: 14
+
