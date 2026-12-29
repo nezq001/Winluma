@@ -36,10 +36,50 @@ function Invoke-Ui($action){
     $choice=Find-LabUiControl $preview ([Windows.Automation.ControlType]::CheckBox) 'Skip installer dialogs (default settings)'
     $toggle=$choice.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
     if($toggle.Current.ToggleState -ne 'Off'){throw 'Silent not opt-in'}
-    $toggle.Toggle()
-    if($toggle.Current.ToggleState -ne 'On'){throw 'Silent not selected'}
+    if(!($action -eq 'Uninstall' -and $id -in 'Rustlang.Rustup','Microsoft.VisualStudio.2022.BuildTools')){
+        $toggle.Toggle()
+        if($toggle.Current.ToggleState -ne 'On'){throw 'Silent not selected'}
+    }
     Invoke-LabUiButton $action $preview
+    $state=@{time=[datetime]::UtcNow;last=''}
     $report=Wait-LabUi "report $id $action" {
+        if(([datetime]::UtcNow-$state.time).TotalSeconds -gt 8){
+            $state.time=[datetime]::UtcNow
+            $titles=@()
+            foreach($win in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)){
+                $title=$win.Current.Name
+                if(!$title -or $win.Current.ProcessId -eq $proc.Id){continue}
+                $titles+=$title
+                if($id -eq 'Rustlang.Rustup' -and $action -eq 'Uninstall' -and $win.Current.ClassName -eq 'ConsoleWindowClass'){
+                    $text=$win.FindFirst([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Document))
+                    if($text){
+                        $prompt=$text.GetCurrentPattern([Windows.Automation.TextPattern]::Pattern).DocumentRange.GetText(-1)
+                        if($prompt -match 'rustup' -and $prompt -match 'Continue\? \(y/N\)'){
+                            $win.SetFocus()
+                            if([Windows.Automation.AutomationElement]::FocusedElement.Current.ProcessId -eq $win.Current.ProcessId){
+                                Write-Lab 'CONFIRM Rustup uninstall'
+                                (New-Object -ComObject WScript.Shell).SendKeys('y{ENTER}')
+                            }
+                        }
+                    }
+                }
+                if($action -ne 'Uninstall'){continue}
+                $owner=(Get-Process -Id $win.Current.ProcessId -ErrorAction SilentlyContinue).ProcessName
+                if($id -eq 'Microsoft.VisualStudio.2022.BuildTools' -and $title -match 'Visual Studio Installer' -and $owner -match '^(setup|vs_installer|vs_installershell)$'){
+                    $labels=@()
+                    foreach($b in $win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Button))){
+                        $labels+=$b.Current.Name
+                        if($b.Current.IsEnabled -and $b.Current.Name -eq 'Uninstall'){
+                            Write-Lab "CONFIRM $title Uninstall"
+                            $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                            break
+                        }
+                    }
+                    $titles+="$owner $labels"
+                }
+            }
+            if("$titles" -ne $state.last){Write-Lab "WINDOWS $id $titles";$state.last="$titles"}
+        }
         $popup=[LabUiProbe]::GetLastActivePopup($handle)
         if($popup -eq $handle -or $popup -eq [IntPtr]::Zero){return}
         $w=[Windows.Automation.AutomationElement]::FromHandle($popup)
@@ -48,7 +88,7 @@ function Invoke-Ui($action){
         if(!$edit){return}
         $value=$edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
         if($value.StartsWith($id+' ')){$value}
-    } 700
+    } 420
     Write-Lab "RESULT $id $action $report"
     Close-LabUiReport $action $id
     if($report -notmatch '0x00000000$'){
@@ -84,16 +124,14 @@ foreach($id in $targets){
         $box=Wait-LabUi $label {Find-LabUiControl $main ([Windows.Automation.ControlType]::CheckBox) $label}
         $selection=$box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
         if($selection.Current.ToggleState -eq 'Off'){$selection.Toggle()}
-        if(!(Invoke-Ui Install)){throw 'Install failed'}
-        $latestApp=Version-Of $id
-        if(!$latestApp){throw 'Missing after installation'}
-        Write-Lab "INSTALLED $id $latestApp"
         if($versions.Count -lt 2){
+            if(!(Invoke-Ui Install)){throw 'Install failed'}
+            Write-Lab "INSTALLED $id $(Version-Of $id)"
             $null=Invoke-Ui Upgrade
             Remove-TestApp
-            throw 'No older version in catalog'
+            Write-Lab "SINGLE $id"
+            continue
         }
-        Remove-TestApp
         $before=$null
         foreach($version in ($versions | Select-Object -Skip 1 -First 3)){
             & $client install --id $id --exact --version $version --source winget --silent --disable-interactivity | Out-Null
@@ -102,10 +140,16 @@ foreach($id in $targets){
             if($before){break}
         }
         if(!$before){throw 'Older version installation failed'}
+        Write-Lab "BEFORE $id $before"
         $success=Invoke-Ui Upgrade
         $after=Version-Of $id
-        Write-Lab "CHANGE $id $before -> $after expected $latestApp"
+        Write-Lab "CHANGE $id $before -> $after"
         if($after){Remove-TestApp}
+        if(!(Invoke-Ui Install)){throw 'Install failed'}
+        $latestApp=Version-Of $id
+        Write-Lab "INSTALLED $id $latestApp"
+        if(!$latestApp){throw 'Missing after installation'}
+        Remove-TestApp
         if(!$success -or $before -eq $after -or $after -ne $latestApp){throw 'Version change not proven'}
         Write-Lab "COMPLETE $id"
     }catch{

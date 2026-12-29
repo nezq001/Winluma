@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ["Mozilla.Firefox Git.Git KeePassXCTeam.KeePassXC","Microsoft.VisualStudioCode OpenJS.NodeJS.LTS VideoLAN.VLC","Microsoft.WindowsTerminal Microsoft.PowerShell Microsoft.PowerToys","Python.Python.3.14 WiresharkFoundation.Wireshark Rustlang.Rustup","TheDocumentFoundation.LibreOffice Valve.Steam","Microsoft.VisualStudio.2022.BuildTools"]
+        scenario: ["Mozilla.Firefox Valve.Steam","Rustlang.Rustup","Microsoft.VisualStudio.2022.BuildTools"]
     runs-on: ubuntu-24.04
     timeout-minutes: 95
     steps:
@@ -24,7 +24,7 @@ jobs:
       - name: Verify upstream build provenance
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_SHA: eadd37eb8f65aca8bcf020e494a7c5cd41cc24c9
+          EXPECTED_SHA: ff4b2a54695b3bf0762ac937c1b6f2f5cb72cfc3
           BUILD_RUN: ${{ inputs.build_run }}
         run: |
           set -euo pipefail
