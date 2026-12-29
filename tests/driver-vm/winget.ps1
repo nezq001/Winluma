@@ -32,6 +32,16 @@ function Version-Of($id){
 Add-Type -TypeDefinition @'
 public static class LabFocus {
  [System.Runtime.InteropServices.DllImport("user32.dll")]
+ public static extern System.IntPtr GetDlgItem(System.IntPtr owner,int id);
+ [System.Runtime.InteropServices.DllImport("user32.dll")]
+ public static extern bool IsWindowEnabled(System.IntPtr h);
+ [System.Runtime.InteropServices.DllImport("user32.dll")]
+ public static extern bool IsWindowVisible(System.IntPtr h);
+ [System.Runtime.InteropServices.DllImport("user32.dll")]
+ public static extern bool PostMessage(System.IntPtr h,int msg,System.IntPtr w,System.IntPtr l);
+ [System.Runtime.InteropServices.DllImport("user32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+ public static extern int GetWindowText(System.IntPtr h,System.Text.StringBuilder b,int cap);
+ [System.Runtime.InteropServices.DllImport("user32.dll")]
  public static extern System.IntPtr GetForegroundWindow();
 }
 '@
@@ -59,26 +69,42 @@ function Invoke-Ui($action){
                 if(!$title -or $win.Current.ProcessId -eq $proc.Id){continue}
                 $titles+=$title
                 if($action -ne 'Uninstall'){continue}
-                if($id -eq 'Rustlang.Rustup' -and $title -eq "$env:USERPROFILE\.cargo\bin\rustup.exe" -and $win.Current.ClassName -eq 'ConsoleWindowClass'){
-                    $task=Get-CimInstance Win32_Process -Filter "Name='rustup.exe'" | Where-Object {$_.ExecutablePath -eq $title -and $_.CommandLine -match 'self\s+uninstall'}
-                    if($task){
+                if($id -eq 'Rustlang.Rustup' -and $title -eq "$env:USERPROFILE\.cargo\bin\rustup.exe"){
+                    $task=Get-CimInstance Win32_Process -Filter "Name='rustup.exe'" | Where-Object {$_.ExecutablePath -eq $title}
+                    $titles+="Rustup $($task.CommandLine) $($win.Current.ClassName)"
+                    if($task -and $task.CommandLine -match 'uninstall'){
                         $shell=New-Object -ComObject WScript.Shell
                         $null=$shell.AppActivate($title)
+                        $win.SetFocus()
                         Start-Sleep -Milliseconds 250
                         if([LabFocus]::GetForegroundWindow().ToInt64() -eq $win.Current.NativeWindowHandle){
                             Write-Lab 'CONFIRM Rustup uninstall'
                             $shell.SendKeys('y{ENTER}')
+                        }else{
+                            Write-Lab 'Rustup waiting for focus'
                         }
                     }
                 }
                 $owner=(Get-Process -Id $win.Current.ProcessId -ErrorAction SilentlyContinue).ProcessName
+                if(($id -eq 'Mozilla.Firefox' -and $title -match '^Mozilla Firefox Uninstall') -or
+                   ($id -eq 'Valve.Steam' -and $title -match 'Steam|^Installer Language$')){
+                    $btn=[LabFocus]::GetDlgItem([IntPtr]$win.Current.NativeWindowHandle,1)
+                    $text=[Text.StringBuilder]::new(256)
+                    $null=[LabFocus]::GetWindowText($btn,$text,256)
+                    $titles+="button $text"
+                    if([LabFocus]::IsWindowVisible($btn) -and [LabFocus]::IsWindowEnabled($btn) -and $text.ToString().Replace('&','').Trim() -match '^(Next\s*>?|Uninstall|Remove|OK|Finish|Close|Yes)$'){
+                        Write-Lab "CONFIRM $id $title $text"
+                        $null=[LabFocus]::PostMessage($btn,245,[IntPtr]::Zero,[IntPtr]::Zero)
+                    }
+                    continue
+                }
                 if(($id -eq 'Microsoft.VisualStudio.2022.BuildTools' -and $title -match 'Visual Studio Installer' -and $owner -match '^(setup|vs_installer|vs_installershell)$') -or
                    ($id -eq 'Mozilla.Firefox' -and $title -match '^Mozilla Firefox Uninstall') -or
                    ($id -eq 'Valve.Steam' -and $title -match 'Steam|^Installer Language$')){
                     $labels=@()
                     foreach($b in $win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Button))){
                         $labels+=$b.Current.Name
-                        if($b.Current.IsEnabled -and !$b.Current.IsOffscreen -and $b.Current.Name.Replace('&','').Trim() -match '^(OK|Uninstall|Next\s*>?|Finish|Yes|Close)$' -and $b.Current.AutomationId -ne 'Close'){
+                        if($b.Current.IsEnabled -and !$b.Current.IsOffscreen -and $b.Current.Name.Replace('&','').Trim() -match '^(OK|Uninstall|Next\s*>?|Finish|Yes)$' -and $b.Current.AutomationId -ne 'Close'){
                             Write-Lab "CONFIRM $title $($b.Current.Name)"
                             $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
                             break
@@ -144,7 +170,7 @@ foreach($id in $targets){
             continue
         }
         $before=$null
-        foreach($version in ($versions | Select-Object -Skip 1 -First 3)){
+        foreach($version in ($versions | Select-Object -Skip 1 -First 5)){
             & $client install --id $id --exact --version $version --source winget --silent --disable-interactivity | Out-Null
             Write-Lab "BASELINE $id $version code=$LASTEXITCODE"
             $before=Version-Of $id

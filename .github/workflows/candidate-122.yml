@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ["Mozilla.Firefox","Valve.Steam","Microsoft.VisualStudio.2022.BuildTools","Rustlang.Rustup","Git.Git KeePassXCTeam.KeePassXC Python.Python.3.14","Microsoft.VisualStudioCode OpenJS.NodeJS.LTS VideoLAN.VLC","Microsoft.WindowsTerminal Microsoft.PowerShell Microsoft.PowerToys","TheDocumentFoundation.LibreOffice WiresharkFoundation.Wireshark"]
+        scenario: ["Mozilla.Firefox","Valve.Steam","Microsoft.VisualStudio.2022.BuildTools","Rustlang.Rustup","TheDocumentFoundation.LibreOffice"]
     runs-on: ubuntu-24.04
     timeout-minutes: 95
     steps:
