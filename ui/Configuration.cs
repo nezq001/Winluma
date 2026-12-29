@@ -39,13 +39,14 @@ public partial class Shell {
     private bool EnsureSelected(string[] values){
         if(values.Length>0)return true;MessageBox.Show(this,T("Выберите хотя бы один элемент.","Select at least one item."),Title);return false;
     }
-    private bool PreviewConfirm(string title,string detail,string accept){
+    private bool PreviewConfirm(string title,string detail,string accept,CheckBox option=null){
         var dialog=new Window{Owner=this,Title=title,Width=Math.Min(730,Width-60),Height=Math.Min(560,Height-70),Background=Bg,Foreground=Fg,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,FontFamily=FontFamily,MinWidth=450,MinHeight=320};
         var panel=new DockPanel{Margin=new Thickness(18)};dialog.Content=panel;
         var row=new WrapPanel{Margin=new Thickness(0,12,0,0),HorizontalAlignment=HorizontalAlignment.Right};
         var cancel=Btn(T("Отмена","Cancel"),delegate{dialog.DialogResult=false;},false);cancel.IsCancel=true;row.Children.Add(cancel);
         row.Children.Add(Btn(accept,delegate{dialog.DialogResult=true;},true));DockPanel.SetDock(row,Dock.Bottom);panel.Children.Add(row);
+        if(option!=null){DockPanel.SetDock(option,Dock.Bottom);panel.Children.Add(option);}
         panel.Children.Add(new TextBox{Text=detail,IsReadOnly=true,Background=Card,Foreground=Fg,BorderBrush=Line,Padding=Pad(13,12),TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         return dialog.ShowDialog()==true;
     }

@@ -92,7 +92,7 @@ namespace Wsm
                 var local=DateTime.ParseExact(f[0],"O",Invariant,DateTimeStyles.RoundtripKind).ToLocalTime();
                 string action=f[1]=="install"?(en?"Install":"Установка"):f[1]=="upgrade"?(en?"Upgrade":"Обновление"):(en?"Uninstall":"Удаление");
                 string status=f[3]=="-"?(en?"No exit code":"Нет кода завершения"):
-                    (f[3]=="00000000"?(en?"Success":"Успешно"):(en?"Nonzero code":"Ненулевой код"))+" 0x"+f[3];
+                    (SoftwareEngine.SkipReason(f[1],f[3],en)??(f[3]=="00000000"?(en?"Success":"Успешно"):(en?"Nonzero code":"Ненулевой код")))+" 0x"+f[3];
                 text.AppendLine().Append(local.ToString("yyyy-MM-dd HH:mm:ss",Invariant)).Append("  •  ").Append(action)
                     .Append("  •  ").Append(f[2]).Append("  •  ").Append(status);
             }

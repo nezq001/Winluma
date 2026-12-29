@@ -15,6 +15,26 @@ internal static class DeveloperTests
         string dir=Path.Combine(ProfileEngine.Data,"software-test-"+Guid.NewGuid().ToString("N"));
         string log=Path.Combine(dir,"winget-v1.tsv");
         try {
+            foreach(string id in new[]{"Mozilla.Firefox","Valve.Steam","Rustlang.Rustup","Microsoft.VisualStudio.2022.BuildTools"}){
+                bool blocked=false;
+                try{SystemEngine.PackageArguments(id,"uninstall",true);}catch(ArgumentException){blocked=true;}
+                Check(blocked && SystemEngine.PackageArguments(id,"uninstall",false).Contains("--interactive") &&
+                    SystemEngine.PackageArguments(id,"upgrade",true).Contains("--silent"),"visible uninstaller for "+id);
+            }
+            int probes=0,waits=0;
+            SystemEngine.VerifyRemoval(()=>++probes==3,()=>waits++,true);
+            Check(probes==3 && waits==2,"wait for delayed uninstall registration cleanup");
+            bool stillListed=false;
+            try{SystemEngine.VerifyRemoval(()=>false,()=>{},true);}
+            catch(InvalidOperationException){stillListed=true;}
+            Check(stillListed,"zero exit alone cannot confirm removal");
+            foreach(string op in new[]{"install","upgrade","uninstall"}){
+                string prefix=op+" --id Git.Git --exact --source winget ";
+                string suffix=op=="install"?" --no-upgrade":"";
+                Check(SystemEngine.PackageArguments("Git.Git",op,false)==prefix+"--interactive"+suffix &&
+                    SystemEngine.PackageArguments("Git.Git",op,true)==prefix+"--silent --disable-interactivity"+suffix,
+                    "explicit installer mode without automatic agreements for "+op);
+            }
             Check(PackageHistory.Report(dir,true).Contains("No package") && !Directory.Exists(dir),"empty history is read-only");
             using(var stop=new System.Threading.CancellationTokenSource()){
                 int attempts=0,progress=0;
@@ -23,6 +43,19 @@ internal static class DeveloperTests
                     (index,id)=>{if(index==0 && id=="Git.Git")progress++;});
                 Check(progress==1 && attempts==1 && stopped.Contains("Not attempted: 7zip.7zip") &&
                     !PackageHistory.Report(dir,true).Contains("7zip"),"stop after current package without phantom history");
+                File.Delete(log);
+            }
+            foreach(string operation in new[]{"install","upgrade"}){
+                int count=0;
+                int skip=operation=="install"?unchecked((int)0x8A150061):unchecked((int)0x8A15002B);
+                string reason=operation=="install"?"Already installed":"No applicable update";
+                string batch=SoftwareEngine.RunPackages(new[]{"Git.Git","7zip.7zip"},operation,true,dir,
+                    (pkg,op,en)=>++count==1?skip:0);
+                Check(count==2 && batch.Contains(reason) && PackageHistory.Report(dir,true).Contains(reason+" 0x"+skip.ToString("X8")),
+                    "WinGet skips only matching "+operation+" outcomes and preserves codes");
+                count=0;
+                SoftwareEngine.RunPackages(new[]{"Git.Git","7zip.7zip"},"uninstall",true,dir,(pkg,op,en)=>{count++;return skip;});
+                Check(count==1,"unexpected uninstall status stops the queue");
                 File.Delete(log);
             }
             int calls=0;

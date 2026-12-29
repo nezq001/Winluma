@@ -214,17 +214,51 @@ namespace Wsm
             return PowerShellAppx("Appx\\Get-AppxPackage | Sort-Object Name | ForEach-Object { $p=$_; $state=if ($p.NonRemovable -or $p.IsFramework -or $p.IsResourcePackage) {'"+protectedText+"'}else{'"+removable+"'}; $p.Name+'   •   '+$p.Version+'   •   '+$state; if ($p.Dependencies) {'   ↳ '+(($p.Dependencies | ForEach-Object {$_.Name}) -join ', ')} }");
         }
 
-        internal static int ExecutePackage(string pkg,string op,bool en)
+        internal static bool RequiresRemovalDialog(string pkg)
+        {
+            return pkg=="Mozilla.Firefox" || pkg=="Valve.Steam" || pkg=="Rustlang.Rustup" ||
+                pkg=="Microsoft.VisualStudio.2022.BuildTools";
+        }
+
+        internal static string PackageArguments(string pkg,string op,bool silent)
         {
             if(!PackageIds.Contains(pkg,StringComparer.Ordinal) || (op!="install" && op!="upgrade" && op!="uninstall")) throw new ArgumentException("Unknown package operation");
-            string exe=VerifiedWinGet(en);
-            var start=new ProcessStartInfo(exe,op+" --id "+pkg+" --exact --source winget --interactive")
-            { UseShellExecute=false, WorkingDirectory=Environment.SystemDirectory };
+            if(silent && op=="uninstall" && RequiresRemovalDialog(pkg))throw new ArgumentException("Interactive uninstall required");
+            return op+" --id "+pkg+" --exact --source winget "+
+                (silent?"--silent --disable-interactivity":"--interactive")+(op=="install"?" --no-upgrade":"");
+        }
+
+        internal static int ExecutePackage(string pkg,string op,bool en)
+        {
+            return ExecutePackage(pkg,op,en,false);
+        }
+
+        internal static int ExecutePackage(string pkg,string op,bool en,bool silent)
+        {
+            string args=PackageArguments(pkg,op,silent);
+            var start=new ProcessStartInfo(VerifiedWinGet(en),args)
+            { UseShellExecute=false, CreateNoWindow=silent, WorkingDirectory=Environment.SystemDirectory };
             using(var process=Process.Start(start))
             {
                 process.WaitForExit();
+                if(process.ExitCode==0 && op=="uninstall"){
+                    // Some uninstallers return before their child removes the registration.
+                    const int notFound=unchecked((int)0x8A150014);
+                    VerifyRemoval(()=>Capture(start.FileName,"list --id "+pkg+" --exact --source winget --disable-interactivity",
+                        30000,Encoding.UTF8,notFound)==null,()=>System.Threading.Thread.Sleep(3000),en);
+                }
                 return process.ExitCode;
             }
+        }
+
+        internal static void VerifyRemoval(Func<bool> absent,Action wait,bool en)
+        {
+            for(int i=0;i<20;i++){
+                if(i!=0)wait();
+                if(absent())return;
+            }
+            throw new InvalidOperationException(T(en,"WinGet всё ещё видит программу. Проверьте окно удаления и список установленных приложений.",
+                "WinGet still lists the app. Check the uninstaller and Installed apps."));
         }
 
         private static string VerifiedWinGet(bool en)
@@ -243,15 +277,24 @@ namespace Wsm
 
         internal static string CheckWinGet(bool en)
         {
+            string report;
+            TryCheckWinGet(en,out report);
+            return report;
+        }
+
+        internal static bool TryCheckWinGet(bool en,out string report)
+        {
             try {
                 string version=Capture(VerifiedWinGet(en),"--version",15000,Encoding.UTF8);
-                return "WinGet "+version+Environment.NewLine+
+                report="WinGet "+version+Environment.NewLine+
                     T(en,"Источник соответствует каталогу Microsoft. Доступность отдельных пакетов проверяется при запуске операции.",
                         "The source matches the Microsoft catalog. Individual packages are checked when an operation starts.");
+                return true;
             } catch(Exception e) {
-                return T(en,"Не удалось проверить WinGet. Проверьте установщик приложений Microsoft и источник winget. Настройки не изменены.",
+                report=T(en,"Не удалось проверить WinGet. Проверьте установщик приложений Microsoft и источник winget. Настройки не изменены.",
                     "Could not verify WinGet. Check Microsoft App Installer and the winget source. No settings were changed.")+
                     Environment.NewLine+e.GetBaseException().Message;
+                return false;
             }
         }
 
@@ -266,7 +309,7 @@ namespace Wsm
             return true;
         }
 
-        private static string Capture(string file,string args,int timeout,Encoding encoding)
+        private static string Capture(string file,string args,int timeout,Encoding encoding,int? notFound=null)
         {
             var start=new ProcessStartInfo(file,args) { WorkingDirectory=Environment.SystemDirectory,UseShellExecute=false,
                 CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=encoding,StandardErrorEncoding=encoding };
@@ -275,6 +318,7 @@ namespace Wsm
                 Task<string> output=p.StandardOutput.ReadToEndAsync(), error=p.StandardError.ReadToEndAsync();
                 if(!p.WaitForExit(timeout)) { p.Kill(); throw new TimeoutException(Path.GetFileName(file)); }
                 Task.WaitAll(output,error);
+                if(p.ExitCode==notFound)return null;
                 if(p.ExitCode!=0) throw new InvalidOperationException(Path.GetFileName(file)+" • 0x"+p.ExitCode.ToString("X8")+" "+(error.Result.Length>0?error.Result:output.Result).Trim());
                 return output.Result.Trim();
             }

@@ -42,10 +42,14 @@ public partial class Shell {
         var actions=new WrapPanel{Margin=new Thickness(0,13,0,0)};
         var selection=Txt("",15,Accent,true);selection.Margin=new Thickness(0,0,16,7);
         actions.Children.Add(selection);
+        var readiness=Txt("",14,Muted,false);
+        readiness.Visibility=Visibility.Collapsed;
         var requiresSelection=new List<Button>();
         foreach(string op in new[]{"install","upgrade","uninstall"}){
             var label=op=="install"?T("Установить","Install"):op=="upgrade"?T("Обновить","Upgrade"):T("Удалить","Uninstall");
-            var button=Btn(label,()=>PreviewPackages(op,label),op=="install");
+            var button=Btn(label,async delegate{
+                try{await PreviewPackages(op,label,readiness);}catch(Exception ex){Error(ex);}
+            },op=="install");
             if(op=="install")Primary(button);
             requiresSelection.Add(button);actions.Children.Add(button);
         }
@@ -53,7 +57,7 @@ public partial class Shell {
         requiresSelection.Add(clear);actions.Children.Add(clear);
         controls.Children.Add(actions);
         var summary=Txt("",13,Muted,false);
-        controls.Children.Add(summary);body.Children.Add(Surface(controls));
+        controls.Children.Add(summary);controls.Children.Add(readiness);body.Children.Add(Surface(controls));
         var tools=new WrapPanel();
         tools.Children.Add(Btn(T("Проверить WinGet","Check WinGet"),delegate{
             bool english=en;
@@ -131,17 +135,39 @@ public partial class Shell {
         only.Checked+=delegate{refresh();};only.Unchecked+=delegate{refresh();};
         find.TextChanged+=delegate{refresh();};refresh();
     }
-    private void PreviewPackages(string op,string label){
+    private async Task PreviewPackages(string op,string label,TextBlock readiness){
         string[] ids=Ordered(SoftwareEngine.Ids,packages);
         if(!EnsureSelected(ids))return;
+        bool english=en;
+        string report=null;
+        readiness.Text=T("Проверяем WinGet и источник программ…","Checking WinGet and the package source…");
+        readiness.Visibility=Visibility.Visible;
+        busy=true;IsEnabled=false;progress.Visibility=Visibility.Visible;
+        try{
+            if(!await Task.Run(()=>SystemEngine.TryCheckWinGet(english,out report))){
+                readiness.Text=report;
+                return;
+            }
+            readiness.Visibility=Visibility.Collapsed;
+        }finally{IsEnabled=true;busy=false;progress.Visibility=Visibility.Hidden;}
         string summary=label+" ("+ids.Length+")\n\n"+String.Join("\n",ids.Select(id=>SoftwareEngine.Label(id,en)+"  •  "+id))+
             "\n\n"+T("Установщики могут запросить права администратора. Действуют условия издателей.",
                 "Installers may request administrator privileges. Publisher terms apply.");
         if(op=="uninstall")summary+="\n"+T("Удаление может затронуть данные программы. Автоматический откат недоступен.",
             "Removal can affect application data. Automatic rollback is unavailable.");
-        if(PreviewConfirm(label,summary,label))RunPackageQueue(ids,op,label);
+        if(op=="uninstall" && ids.Any(SystemEngine.RequiresRemovalDialog)){
+            summary+="\n"+T("Подтвердите удаление в окне программы или в консоли. Окно может быть за Winluma.",
+                "Confirm removal in the app window or console. It may be behind Winluma.");
+            if(ids.Contains("Valve.Steam"))summary+="\n"+T("Steam может удалить установленные игры. Сохраните их заранее.",
+                "Steam may remove installed games. Back them up first.");
+            if(PreviewConfirm(label,summary,label))RunPackageQueue(ids,op,label,false);
+            return;
+        }
+        var silent=new CheckBox{Content=T("Без окон установщика (стандартные параметры)","Skip installer dialogs (default settings)"),
+            Foreground=Fg,Margin=new Thickness(0,12,0,0)};
+        if(PreviewConfirm(label,summary,label,silent))RunPackageQueue(ids,op,label,silent.IsChecked==true);
     }
-    private void RunPackageQueue(string[] ids,string op,string label){
+    private void RunPackageQueue(string[] ids,string op,string label,bool silent){
         if(busy)return;
         bool english=en,finished=false,started=false;
         string report=null;
@@ -172,11 +198,12 @@ public partial class Shell {
                 started=true;
                 try{
                     report=await Task.Run(()=>SoftwareEngine.RunPackages(ids,op,english,SoftwareEngine.HistoryDirectory,
-                        SystemEngine.ExecutePackage,cancel.Token,(index,id)=>dialog.Dispatcher.Invoke(new Action(delegate{
+                        (pkg,operation,language)=>SystemEngine.ExecutePackage(pkg,operation,language,silent),cancel.Token,(index,id)=>dialog.Dispatcher.Invoke(new Action(delegate{
                             currentApp.Text=SoftwareEngine.Label(id,english);
                             bar.Value=index;
                             stop.IsEnabled=!cancel.IsCancellationRequested && index+1<ids.Length;
-                            if(!cancel.IsCancellationRequested)status.Text=(index+1)+T(" из "," of ")+ids.Length+"  ·  "+id;
+                            if(!cancel.IsCancellationRequested)status.Text=(index+1)+T(" из "," of ")+ids.Length+"  ·  "+id+
+                                (op=="uninstall" && !silent?T("\nПроверьте окно удаления или консоль.","\nCheck the uninstaller or console."):"");
                         }))));
                 }catch(Exception ex){report=ex.GetBaseException().Message;}
                 finally{finished=true;dialog.Close();}

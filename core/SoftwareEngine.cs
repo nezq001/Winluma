@@ -74,6 +74,13 @@ namespace Wsm
         internal static string HistoryDirectory {get{return Path.Combine(ProfileEngine.Data,"software");}}
         public static string History(bool en){return PackageHistory.Report(HistoryDirectory,en);}
 
+        internal static string SkipReason(string op,string code,bool en)
+        {
+            if(op=="install" && code=="8A150061")return en?"Already installed":"Уже установлено";
+            if(op=="upgrade" && code=="8A15002B")return en?"No applicable update":"Нет подходящего обновления";
+            return null;
+        }
+
         internal static string ManagePackage(string id,string op,bool en,string directory,Func<string,string,bool,int> execute)
         {
             int? code=null;
@@ -81,11 +88,12 @@ namespace Wsm
             try {code=execute(id,op,en);}
             catch(Exception error){failure=error;}
             bool saved=PackageHistory.Record(directory,op,id,code);
-            string result=id+"   •   "+(code.HasValue?
+            string skip=SkipReason(op,code.HasValue?code.Value.ToString("X8"):null,en);
+            string result=id+"   •   "+(skip??(code.HasValue?
                 (en?"WinGet exit code: ":"Код завершения WinGet: ")+"0x"+code.Value.ToString("X8"):
-                failure.GetBaseException().Message);
+                failure.GetBaseException().Message));
             if(!saved)result+=en?" (history not saved)":" (история не сохранена)";
-            if(code!=0)throw new InvalidOperationException(result);
+            if(code!=0 && skip==null)throw new InvalidOperationException(result);
             return result;
         }
 
