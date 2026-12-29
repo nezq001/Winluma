@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: ["Mozilla.Firefox Valve.Steam","Rustlang.Rustup","Microsoft.VisualStudio.2022.BuildTools"]
+        scenario: ["Mozilla.Firefox","Valve.Steam","Microsoft.VisualStudio.2022.BuildTools","Rustlang.Rustup"]
     runs-on: ubuntu-24.04
     timeout-minutes: 95
     steps:
@@ -24,7 +24,7 @@ jobs:
       - name: Verify upstream build provenance
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_SHA: ff4b2a54695b3bf0762ac937c1b6f2f5cb72cfc3
+          EXPECTED_SHA: a2953276ec0f07e9f495829e317da85667048309
           BUILD_RUN: ${{ inputs.build_run }}
         run: |
           set -euo pipefail
