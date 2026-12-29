@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [clean]
+        scenario: ["Mozilla.Firefox Git.Git KeePassXCTeam.KeePassXC","Microsoft.VisualStudioCode OpenJS.NodeJS.LTS VideoLAN.VLC","Microsoft.WindowsTerminal Microsoft.PowerShell Microsoft.PowerToys","Python.Python.3.14 WiresharkFoundation.Wireshark Rustlang.Rustup","TheDocumentFoundation.LibreOffice Valve.Steam","Microsoft.VisualStudio.2022.BuildTools"]
     runs-on: ubuntu-24.04
     timeout-minutes: 95
     steps:
@@ -24,7 +24,7 @@ jobs:
       - name: Verify upstream build provenance
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_SHA: d0a3167a08a68b869843348be5993af68886e047
+          EXPECTED_SHA: eadd37eb8f65aca8bcf020e494a7c5cd41cc24c9
           BUILD_RUN: ${{ inputs.build_run }}
         run: |
           set -euo pipefail
@@ -58,7 +58,8 @@ jobs:
           unzip -Z1 deps.zip | grep -i x64
           sed -i '/^\$latest=\$null/,$d' discovery.ps1
           cat winget.ps1 >> discovery.ps1
-          sed -i '/cp tests\/driver-vm\/discovery.ps1/a\    cp tests/driver-vm/{deps.zip,app.msixbundle} "$work/media/"' run.sh
+          echo "$SCENARIO" > apps.txt
+          sed -i '/cp tests\/driver-vm\/discovery.ps1/a\    cp tests/driver-vm/{deps.zip,app.msixbundle,apps.txt} "$work/media/"' run.sh
           sed -i 's/expected=DISCOVERY-\$WINLUMA_CANDIDATE/expected=WINGET/' run.sh
           cd ../..
           bash tests/driver-vm/run.sh prepare
@@ -66,7 +67,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: win11-122-${{ matrix.scenario }}
+          name: win11-apps-${{ strategy.job-index }}
           path: ${{ runner.temp }}/winluma-driver-vm-evidence/
           retention-days: 14
 

@@ -1,14 +1,6 @@
 $ErrorActionPreference='Stop'
 Confirm-LabGuest
 $base='C:\Winluma-WinGet'
-$exe="$env:ProgramFiles\7-Zip\7z.exe"
-function Get-Registration {
-    Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object {$_.DisplayName -like '7-Zip *'}
-}
-function Assert-Removed {
-    if((Test-Path $exe) -or (Get-Registration)){throw 'Unexpected 7-Zip installation'}
-}
-Assert-Removed
 New-Item $base -ItemType Directory | Out-Null
 Expand-Archive "$PSScriptRoot\deps.zip" $base
 $deps=@(Get-ChildItem $base -Recurse -File | Where-Object { $_.FullName -match '\\x64\\' -and $_.Extension -in '.appx','.msix' })
@@ -21,84 +13,110 @@ $check=$type.GetMethod('TryCheckWinGet',[Reflection.BindingFlags]'NonPublic,Stat
 $argsCheck=[object[]]@($true,$null)
 if(!$check.Invoke($null,$argsCheck)){throw $argsCheck[1]}
 Write-Lab "Verified $($argsCheck[1])"
-Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-$buttons=[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Button)
-function Invoke-Queue($op,$expected='WinGet exit code: 0x00000000'){
-    Write-Lab "Winluma starting $op"
-    $resultFile="$base\$op.txt"
-    if(Test-Path $resultFile){throw "Duplicate lab output $op"}
-    @'
-param($path,$operation,$outFile)
-$ErrorActionPreference='Stop'
-$null=[Reflection.Assembly]::LoadFrom($path)
-$result=[Wsm.SoftwareEngine]::Run([string[]]@('7zip.7zip'),$operation,$true)
-[IO.File]::WriteAllText($outFile,$result)
-'@ | Set-Content "$base\run.ps1" -Encoding ASCII
-    $job=Start-Process powershell.exe -ArgumentList "-NoProfile -ExecutionPolicy RemoteSigned -File $base\run.ps1 $portable $op $resultFile" -WindowStyle Hidden -RedirectStandardOutput "$base\output.log" -RedirectStandardError "$base\error.log" -PassThru
-    $timer=[Diagnostics.Stopwatch]::StartNew()
-    $last=''
-    while(!$job.HasExited -and $timer.Elapsed.TotalSeconds -lt 180){
-        Start-Sleep -Milliseconds 900
-        foreach($w in [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,[Windows.Automation.Condition]::TrueCondition)){
-            try{
-                $title=$w.Current.Name
-                if($title -notmatch '^7-Zip\b|^Windows Installer$'){continue}
-                $choices=$w.FindAll([Windows.Automation.TreeScope]::Descendants,$buttons)
-                $labels=($choices | ForEach-Object {$_.Current.Name}) -join ','
-                if("$title $labels" -ne $last){$last="$title $labels";Write-Lab $last}
-                if($title -eq 'Windows Installer' -and ($op -ne 'uninstall' -or (Get-Process -Id $w.Current.ProcessId).Name -ne 'msiexec')){continue}
-                foreach($b in $choices){
-                    $label=$b.Current.Name.Replace('&','').Trim()
-                    if($b.Current.AutomationId -eq "Close" -or !$b.Current.IsEnabled -or $b.Current.IsOffscreen){continue}
-                    if(($label -match '^(Finish|Close)$' -and $b.Current.AutomationId -match '^\d+$') -or ($op -ne 'uninstall' -and $label -match '^(Next\s*>?|Install|Upgrade)$') -or ($op -eq 'uninstall' -and $label -match '^(Yes|Remove|Uninstall)$')){
-                        Write-Lab "Click $title $label"
-                        $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-                        break
-                    }
-                }
-            }catch [Windows.Automation.ElementNotAvailableException]{}
+
+. "$PSScriptRoot\desktop.ps1"
+$settings=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\WindowsSetupManager\UI')
+$settings.SetValue('Language','en')
+$settings.Close()
+$targets=(Get-Content "$PSScriptRoot\apps.txt" -Raw).Trim().Split(' ')
+$failed=@()
+function Version-Of($id){
+    $file="$base\$([guid]::NewGuid()).json"
+    & $client export -o $file --source winget --include-versions --disable-interactivity | Out-Null
+    if($LASTEXITCODE){throw "export $LASTEXITCODE"}
+    $data=Get-Content -Raw -Encoding UTF8 $file | ConvertFrom-Json
+    $entry=@($data.Sources.Packages | Where-Object PackageIdentifier -eq $id)
+    if($entry.Count -gt 1){throw 'Multiple registrations'}
+    if($entry.Count){return $entry[0].Version}
+}
+function Invoke-Ui($action){
+    Write-Lab "BEGIN $id $action"
+    Invoke-LabUiButton $action
+    $preview=Get-LabUiDialog $action $id
+    $choice=Find-LabUiControl $preview ([Windows.Automation.ControlType]::CheckBox) 'Skip installer dialogs (default settings)'
+    $toggle=$choice.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    if($toggle.Current.ToggleState -ne 'Off'){throw 'Silent not opt-in'}
+    $toggle.Toggle()
+    if($toggle.Current.ToggleState -ne 'On'){throw 'Silent not selected'}
+    Invoke-LabUiButton $action $preview
+    $report=Wait-LabUi "report $id $action" {
+        $popup=[LabUiProbe]::GetLastActivePopup($handle)
+        if($popup -eq $handle -or $popup -eq [IntPtr]::Zero){return}
+        $w=[Windows.Automation.AutomationElement]::FromHandle($popup)
+        if($w.Current.Name -ne $action -or $w.Current.ProcessId -ne $proc.Id){return}
+        $edit=Find-LabUiControl $w ([Windows.Automation.ControlType]::Edit) $null
+        if(!$edit){return}
+        $value=$edit.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+        if($value.StartsWith($id+' ')){$value}
+    } 700
+    Write-Lab "RESULT $id $action $report"
+    Close-LabUiReport $action $id
+    if($report -notmatch '0x00000000$'){
+        Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir\WinGet-*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | ForEach-Object {
+            Get-Content $_.FullName | Select-String 'error|failed|0x8|no applicable|requires' | Select-Object -Last 4 | ForEach-Object {Write-Lab (($_.Line -split 'https?://')[0])}
+        }
+        return $false
+    }
+    return $true
+}
+function Remove-TestApp {
+    if(!(Invoke-Ui Uninstall)){throw 'Uninstall failed'}
+    & $client list --id $id --exact --source winget --disable-interactivity | Out-Null
+    if($LASTEXITCODE -ne -1978335212){throw "Uninstall verification $LASTEXITCODE"}
+    Write-Lab "REMOVED $id"
+}
+foreach($id in $targets){
+    $proc=$null
+    try{
+        if($id -notin [Wsm.SoftwareEngine]::Ids){throw "Unknown ID $id"}
+        $versions=@(& $client show --versions --source winget --id $id --exact --disable-interactivity | ForEach-Object {$_.Trim()} | Where-Object {$_ -match '^\d[\w.+-]*$'})
+        Write-Lab "VERSIONS $id $($versions | Select-Object -First 4)"
+        & $client list --id $id --exact --source winget --disable-interactivity | Out-Null
+        if($LASTEXITCODE -ne -1978335212){throw "Unexpected initial status $LASTEXITCODE"}
+        $proc=Start-Process $app -PassThru
+        $handle=Wait-LabUi 'Winluma startup' {
+            $proc.Refresh()
+            if($proc.MainWindowHandle -ne [IntPtr]::Zero){$proc.MainWindowHandle}
+        }
+        $main=[Windows.Automation.AutomationElement]::FromHandle($handle)
+        Invoke-LabUiButton 'Software center'
+        $label=[Wsm.SoftwareEngine]::Label($id,$true)
+        $box=Wait-LabUi $label {Find-LabUiControl $main ([Windows.Automation.ControlType]::CheckBox) $label}
+        $selection=$box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+        if($selection.Current.ToggleState -eq 'Off'){$selection.Toggle()}
+        if(!(Invoke-Ui Install)){throw 'Install failed'}
+        $latestApp=Version-Of $id
+        if(!$latestApp){throw 'Missing after installation'}
+        Write-Lab "INSTALLED $id $latestApp"
+        if($versions.Count -lt 2){
+            $null=Invoke-Ui Upgrade
+            Remove-TestApp
+            throw 'No older version in catalog'
+        }
+        Remove-TestApp
+        $before=$null
+        foreach($version in ($versions | Select-Object -Skip 1 -First 3)){
+            & $client install --id $id --exact --version $version --source winget --silent --disable-interactivity | Out-Null
+            Write-Lab "BASELINE $id $version code=$LASTEXITCODE"
+            $before=Version-Of $id
+            if($before){break}
+        }
+        if(!$before){throw 'Older version installation failed'}
+        $success=Invoke-Ui Upgrade
+        $after=Version-Of $id
+        Write-Lab "CHANGE $id $before -> $after expected $latestApp"
+        if($after){Remove-TestApp}
+        if(!$success -or $before -eq $after -or $after -ne $latestApp){throw 'Version change not proven'}
+        Write-Lab "COMPLETE $id"
+    }catch{
+        Write-Lab "ISSUE $id $_ $($_.ScriptStackTrace)"
+        $failed+=$id
+    }finally{
+        if($proc -and !$proc.HasExited){
+            $null=$proc.CloseMainWindow()
+            if(!$proc.WaitForExit(12000)){throw "Busy $id"}
         }
     }
-    if(!$job.HasExited){throw "Timed out $op"}
-    if($job.ExitCode){throw (Get-Content "$base\error.log" -Raw)}
-    $result=[IO.File]::ReadAllText($resultFile)
-    Move-Item $resultFile "$base\$op-$([guid]::NewGuid()).txt"
-    Write-Lab "$op $result"
-    if("$result" -ne "7zip.7zip   $([char]0x2022)   $expected"){throw "Failed $op"}
 }
-function Read-Version {
-    $appVersion=[version](Get-Registration).DisplayVersion
-    $disk=(Get-Item $exe).VersionInfo
-    Write-Lab "7-Zip registry=$appVersion file=$($disk.FileVersion)"
-    if($disk.FileMajorPart -ne $appVersion.Major -or $disk.FileMinorPart -ne $appVersion.Minor){throw '7-Zip version mismatch'}
-    & $exe i | Out-Null
-    if($LASTEXITCODE){throw '7-Zip failed to run'}
-    return $appVersion
-}
-try{
-    Invoke-Queue install
-    $latest7=Read-Version
-    Invoke-Queue uninstall
-    Assert-Removed
-    Write-Lab 'Removed initial installation. Preparing older version for upgrade.'
-    & $client install --id 7zip.7zip --exact --source winget --version 26.04 --silent --disable-interactivity | Out-Null
-    if($LASTEXITCODE){throw "Baseline failed $LASTEXITCODE"}
-    $before=Read-Version
-    Invoke-Queue install 'Already installed'
-    if((Read-Version) -ne $before){throw 'Install upgraded an existing app'}
-    Invoke-Queue upgrade
-    $after=Read-Version
-    if($after -le $before -or $after -ne $latest7){throw 'Upgrade did not reach latest version'}
-    Invoke-Queue upgrade 'No applicable update'
-    if((Read-Version) -ne $after){throw 'Unexpected version change'}
-    Invoke-Queue uninstall
-    Assert-Removed
-    Write-Lab "WINLUMA-LAB PASS WINGET $before to $after removed"
-} catch {
-    Write-Lab "ERROR $_ $($_.ScriptStackTrace)"
-    Get-Process | Where-Object MainWindowTitle | ForEach-Object {Write-Lab "Window $($_.MainWindowTitle)"}
-    Get-ChildItem "$env:LOCALAPPDATA\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir\*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 2 | ForEach-Object {
-        Get-Content $_.FullName | Select-String 'error|failed|0x8|no applicable' | Select-Object -Last 5 | ForEach-Object {Write-Lab (($_.Line -split 'https?://')[0])}
-    }
-    throw
-}
+if($failed.Count){throw "Incomplete $failed"}
+Write-Lab "WINLUMA-LAB PASS WINGET $targets"
