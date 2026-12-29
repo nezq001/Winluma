@@ -15,6 +15,12 @@ internal static class DeveloperTests
         string dir=Path.Combine(ProfileEngine.Data,"software-test-"+Guid.NewGuid().ToString("N"));
         string log=Path.Combine(dir,"winget-v1.tsv");
         try {
+            foreach(string id in new[]{"Mozilla.Firefox","Valve.Steam","Rustlang.Rustup","Microsoft.VisualStudio.2022.BuildTools"}){
+                bool blocked=false;
+                try{SystemEngine.PackageArguments(id,"uninstall",true);}catch(ArgumentException){blocked=true;}
+                Check(blocked && SystemEngine.PackageArguments(id,"uninstall",false).Contains("--interactive") &&
+                    SystemEngine.PackageArguments(id,"upgrade",true).Contains("--silent"),"visible uninstaller for "+id);
+            }
             int probes=0,waits=0;
             SystemEngine.VerifyRemoval(()=>++probes==3,()=>waits++,true);
             Check(probes==3 && waits==2,"wait for delayed uninstall registration cleanup");

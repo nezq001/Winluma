@@ -155,6 +155,14 @@ public partial class Shell {
                 "Installers may request administrator privileges. Publisher terms apply.");
         if(op=="uninstall")summary+="\n"+T("Удаление может затронуть данные программы. Автоматический откат недоступен.",
             "Removal can affect application data. Automatic rollback is unavailable.");
+        if(op=="uninstall" && ids.Any(SystemEngine.RequiresRemovalDialog)){
+            summary+="\n"+T("Подтвердите удаление в окне программы или в консоли. Окно может быть за Winluma.",
+                "Confirm removal in the app window or console. It may be behind Winluma.");
+            if(ids.Contains("Valve.Steam"))summary+="\n"+T("Steam может удалить установленные игры. Сохраните их заранее.",
+                "Steam may remove installed games. Back them up first.");
+            if(PreviewConfirm(label,summary,label))RunPackageQueue(ids,op,label,false);
+            return;
+        }
         var silent=new CheckBox{Content=T("Без окон установщика (стандартные параметры)","Skip installer dialogs (default settings)"),
             Foreground=Fg,Margin=new Thickness(0,12,0,0)};
         if(PreviewConfirm(label,summary,label,silent))RunPackageQueue(ids,op,label,silent.IsChecked==true);
@@ -194,7 +202,8 @@ public partial class Shell {
                             currentApp.Text=SoftwareEngine.Label(id,english);
                             bar.Value=index;
                             stop.IsEnabled=!cancel.IsCancellationRequested && index+1<ids.Length;
-                            if(!cancel.IsCancellationRequested)status.Text=(index+1)+T(" из "," of ")+ids.Length+"  ·  "+id;
+                            if(!cancel.IsCancellationRequested)status.Text=(index+1)+T(" из "," of ")+ids.Length+"  ·  "+id+
+                                (op=="uninstall" && !silent?T("\nПроверьте окно удаления или консоль.","\nCheck the uninstaller or console."):"");
                         }))));
                 }catch(Exception ex){report=ex.GetBaseException().Message;}
                 finally{finished=true;dialog.Close();}

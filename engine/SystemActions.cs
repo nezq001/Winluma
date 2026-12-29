@@ -214,9 +214,16 @@ namespace Wsm
             return PowerShellAppx("Appx\\Get-AppxPackage | Sort-Object Name | ForEach-Object { $p=$_; $state=if ($p.NonRemovable -or $p.IsFramework -or $p.IsResourcePackage) {'"+protectedText+"'}else{'"+removable+"'}; $p.Name+'   •   '+$p.Version+'   •   '+$state; if ($p.Dependencies) {'   ↳ '+(($p.Dependencies | ForEach-Object {$_.Name}) -join ', ')} }");
         }
 
+        internal static bool RequiresRemovalDialog(string pkg)
+        {
+            return pkg=="Mozilla.Firefox" || pkg=="Valve.Steam" || pkg=="Rustlang.Rustup" ||
+                pkg=="Microsoft.VisualStudio.2022.BuildTools";
+        }
+
         internal static string PackageArguments(string pkg,string op,bool silent)
         {
             if(!PackageIds.Contains(pkg,StringComparer.Ordinal) || (op!="install" && op!="upgrade" && op!="uninstall")) throw new ArgumentException("Unknown package operation");
+            if(silent && op=="uninstall" && RequiresRemovalDialog(pkg))throw new ArgumentException("Interactive uninstall required");
             return op+" --id "+pkg+" --exact --source winget "+
                 (silent?"--silent --disable-interactivity":"--interactive")+(op=="install"?" --no-upgrade":"");
         }
@@ -246,7 +253,7 @@ namespace Wsm
 
         internal static void VerifyRemoval(Func<bool> absent,Action wait,bool en)
         {
-            for(int i=0;i<5;i++){
+            for(int i=0;i<20;i++){
                 if(i!=0)wait();
                 if(absent())return;
             }
