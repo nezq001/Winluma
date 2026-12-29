@@ -53,54 +53,23 @@ function Invoke-Ui($action){
                 if(!$title -or $win.Current.ProcessId -eq $proc.Id){continue}
                 $titles+=$title
                 if($action -ne 'Uninstall'){continue}
-                if($id -eq 'Rustlang.Rustup' -and $title -eq "$env:USERPROFILE\.cargo\bin\rustup.exe"){
-                    $task=Get-CimInstance Win32_Process -Filter "Name='rustup.exe'" | Where-Object {$_.ExecutablePath -eq $title}
-                    $titles+="Rustup $($task.CommandLine) $($win.Current.ClassName)"
-                    if($task -and $task.CommandLine -match 'uninstall'){
-                        if(!$state.sent){
-                            Start-Sleep -Seconds 2
-                            $reply=Start-Job -ArgumentList $task.ProcessId -ScriptBlock {
-                                param($target)
-                                $ErrorActionPreference='Stop'
-                                Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class Reply {
- [StructLayout(LayoutKind.Explicit, Size=20)]
- public struct Key {
-  [FieldOffset(0)] public ushort Type;
-  [FieldOffset(4)] public int Down;
-  [FieldOffset(8)] public ushort Count;
-  [FieldOffset(10)] public ushort Code;
-  [FieldOffset(12)] public ushort Scan;
-  [FieldOffset(14)] public ushort Text;
- }
- [DllImport("kernel32.dll")] static extern bool FreeConsole();
- [DllImport("kernel32.dll",SetLastError=true)] static extern bool AttachConsole(int id);
- [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr CreateFile(string name,uint access,uint share,IntPtr sa,uint mode,uint attrs,IntPtr template);
- [DllImport("kernel32.dll",SetLastError=true)] static extern bool WriteConsoleInputW(IntPtr h,Key[] keys,uint n,out uint written);
- public static void Confirm(int pid){
-  FreeConsole();
-  if(!AttachConsole(pid))throw new System.ComponentModel.Win32Exception();
-  try {
-   var h=CreateFile("CONIN$",0xC0000000,3,IntPtr.Zero,3,0,IntPtr.Zero);
-   var keys=new Key[4];
-   for(int i=0;i<4;i++) keys[i]=new Key{Type=1,Down=1-i%2,Count=1,Code=(ushort)(i<2?89:13),Scan=(ushort)(i<2?21:28),Text=(ushort)(i<2?121:13)};
-   uint written;
-   if(!WriteConsoleInputW(h,keys,4,out written)||written!=4)throw new System.ComponentModel.Win32Exception();
-  }finally{FreeConsole();}
- }
-}
-'@
-                                $p=Get-CimInstance Win32_Process -Filter "ProcessId=$target"
-                                if($p.ExecutablePath -ne "$env:USERPROFILE\.cargo\bin\rustup.exe" -or $p.CommandLine -notmatch ' self uninstall$'){throw 'Unexpected console'}
-                                [Reply]::Confirm($target)
-                            }
-                            $null=Wait-Job $reply -Timeout 30
-                            Receive-Job $reply -ErrorAction Stop
-                            $state.sent=$true
-                            Write-Lab 'CONFIRM Rustup uninstall'
+                $owner=(Get-Process -Id $win.Current.ProcessId -ErrorAction SilentlyContinue).ProcessName
+                if(($id -eq 'Microsoft.VisualStudio.2022.BuildTools' -and $title -match 'Visual Studio Installer' -and $owner -match '^(setup|vs_installer|vs_installershell)$') -or
+                   ($id -eq 'Mozilla.Firefox' -and $title -match '^Mozilla Firefox Uninstall') -or
+                   ($id -eq 'Valve.Steam' -and $title -match 'Steam|^Installer Language$')){
+                    $labels=@()
+                    foreach($b in $win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Button))){
+                        $labels+=$b.Current.Name
+                        if($b.Current.IsEnabled -and !$b.Current.IsOffscreen -and $b.Current.Name.Replace('&','').Trim() -match '^(OK|Uninstall|Next\s*>?|Finish|Yes)$' -and $b.Current.AutomationId -ne 'Close'){
+                            Write-Lab "CONFIRM $title $($b.Current.Name)"
+                            $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                            break
                         }
+                    }
+                    $titles+="$owner $labels"
+                    if('Select from Available' -in $labels -and $owner -eq 'setup'){
+                        Write-Lab 'CONFIRM Close empty Visual Studio Installer'
+                        $win.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
                     }
                 }
             }
